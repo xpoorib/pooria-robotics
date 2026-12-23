@@ -1,0 +1,25 @@
+# Build outputs
+build/
+dist/
+*.pbc
+*.ppkg
+*.ppkg.sha256
+pooria-hw-bridge
+pooria-hw-bridge-asan
+test_bridge_unit
+test_bridge_unit_asan
+*.o
+*.a
+*.exe
+
+# Package manager / local state
+.pooria/
+pooria.lock
+
+# Editor / OS
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

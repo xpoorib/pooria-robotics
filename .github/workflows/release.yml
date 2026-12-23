@@ -1,0 +1,71 @@
+name: Release
+
+# Runs when a GitHub release is published: verifies tests, packs a source-only
+# .ppkg archive, builds the Linux x86_64 host bridge tarball, packages companion
+# firmware sketches, and uploads all assets with SHA-256 checksums.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  POORIA_REF: b52ee819d0db11346a1edef8ec707cb721896152
+
+jobs:
+  build-and-upload:
+    name: test, package, attach release assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned POORIA compiler/runtime
+        uses: actions/checkout@v4
+        with:
+          repository: xpoorib/pooria-language
+          ref: ${{ env.POORIA_REF }}
+          path: .upstream/pooria-language
+
+      - name: Build upstream POORIA compiler
+        run: make -C .upstream/pooria-language por
+
+      - name: Pack source-only .ppkg package before building binaries
+        run: |
+          POR="$GITHUB_WORKSPACE/.upstream/pooria-language/por"
+          "$POR" publish
+          "$POR" validate dist/*.ppkg
+
+      - name: Run full test suite and sanitizers
+        run: make POR="$GITHUB_WORKSPACE/.upstream/pooria-language/por" test test-c-asan
+
+      - name: Build host bridge and firmware release tarballs
+        run: |
+          set -eu
+          ver="${GITHUB_REF_NAME}"
+          stage_bridge="pooria-hw-bridge-${ver}-linux-x86_64"
+          stage_fw="pooria-robotics-firmware-${ver}"
+          mkdir -p "dist/${stage_bridge}" "dist/${stage_fw}"
+          cp pooria-hw-bridge README.md LICENSE SECURITY.md "dist/${stage_bridge}/"
+          cp -r firmware/* "dist/${stage_fw}/"
+          tar -C dist -czf "dist/${stage_bridge}.tar.gz" "${stage_bridge}"
+          tar -C dist -czf "dist/${stage_fw}.tar.gz" "${stage_fw}"
+          rm -rf "dist/${stage_bridge}" "dist/${stage_fw}"
+          (cd dist && sha256sum "${stage_bridge}.tar.gz" > "${stage_bridge}.tar.gz.sha256")
+          (cd dist && sha256sum "${stage_fw}.tar.gz" > "${stage_fw}.tar.gz.sha256")
+          ls -la dist/
+
+      - name: Upload assets to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ver="${GITHUB_REF_NAME}"
+          gh release upload "${ver}" \
+            dist/*.ppkg \
+            dist/*.ppkg.sha256 \
+            dist/release.json \
+            dist/*.tar.gz \
+            dist/*.tar.gz.sha256 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber

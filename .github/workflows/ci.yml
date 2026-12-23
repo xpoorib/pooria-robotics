@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feature/**', 'arena/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  POORIA_REF: b52ee819d0db11346a1edef8ec707cb721896152
+
+jobs:
+  sdk-and-bridge:
+    name: POORIA SDK + C bridge (Ubuntu, GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout POORIA Robotics
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned POORIA compiler/runtime
+        uses: actions/checkout@v4
+        with:
+          repository: xpoorib/pooria-language
+          ref: ${{ env.POORIA_REF }}
+          path: .upstream/pooria-language
+
+      - name: Build upstream POORIA compiler
+        run: make -C .upstream/pooria-language por
+
+      - name: Validate manifest and package build (source-only)
+        run: |
+          POR="$GITHUB_WORKSPACE/.upstream/pooria-language/por"
+          "$POR" validate pooria.json
+          "$POR" lint src examples tests integration/lib
+
+      - name: Run full SDK, simulator, C bridge, PTY, and MQTT loopback suite
+        run: make POR="$GITHUB_WORKSPACE/.upstream/pooria-language/por" test test-c-asan
+
+      - name: Build and verify optional custom native runtime (por-robotics)
+        run: |
+          bash integration/build.sh .upstream/pooria-language
+          ./build/por-robotics check integration/lib/RoboticsNative.por
+
+  clang-sanitizers:
+    name: C host bridge (Ubuntu, Clang + ASan/UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build bridge with Clang (-Werror)
+        run: make CC=clang bridge
+
+      - name: Run C bridge unit tests under ASan/UBSan + leak detection
+        run: |
+          clang -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -o test_bridge_unit_asan tests/test_bridge_unit.c -lm -fsanitize=address,undefined
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./test_bridge_unit_asan
