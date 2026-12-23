@@ -1,0 +1,10 @@
+{
+  "name": "pooria-robotics",
+  "version": "0.1.0",
+  "description": "Official robotics, embedded systems, and IoT development framework for POORIA",
+  "license": "MIT",
+  "main": "src/Robotics.por",
+  "pooria": ">=0.1.0",
+  "repository": "https://github.com/xpoorib/pooria-robotics",
+  "dependencies": {}
+}
