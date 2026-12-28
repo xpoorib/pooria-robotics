@@ -2,7 +2,7 @@
 # Run bridge first:
 #   ./pooria-hw-bridge --sim --port 8765
 # Then:
-#   ./por run examples/05_host_bridge_demo.por
+#   ./por run examples/05_host_bridge_demo.pooria
 use Conversion.
 use Files.
 use "../src/Bus".

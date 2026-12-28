@@ -47,28 +47,28 @@ end
 
 function uart_write(u as UartPort, data as Text) as Int
   if not u.is_open then
-    Core.raise_robotics(Core.ERR_BUS, "UART port is closed: " + u.port_path).
+    Core.raise_robotics(Core.ERR_BUS, "UART port is closed: " + u.pooriat_path).
   end
   if Hal.is_sim(u.dev) then
-    Hal.check_fault(u.dev, "uart:" + u.port_path).
-    let prev as Text be Conversion.expect_text(u.dev.sim_uart_tx[u.port_path]).
-    set u.dev.sim_uart_tx[u.port_path] to prev + data.
+    Hal.check_fault(u.dev, "uart:" + u.pooriat_path).
+    let prev as Text be Conversion.expect_text(u.dev.sim_uart_tx[u.pooriat_path]).
+    set u.dev.sim_uart_tx[u.pooriat_path] to prev + data.
     return Strings.length(data).
   end
-  let res as Any be Hal.rpc_call(u.dev, "uart.write", { "path": u.port_path, "data": data }).
+  let res as Any be Hal.rpc_call(u.dev, "uart.write", { "path": u.pooriat_path, "data": data }).
   return Conversion.expect_int(res).
 end
 
 function uart_read(u as UartPort, max_bytes as Int, timeout_ms as Int) as Text
   if not u.is_open then
-    Core.raise_robotics(Core.ERR_BUS, "UART port is closed: " + u.port_path).
+    Core.raise_robotics(Core.ERR_BUS, "UART port is closed: " + u.pooriat_path).
   end
   if max_bytes < 1 or max_bytes > 65536 then
     Core.raise_robotics(Core.ERR_VALIDATION, "uart max_bytes out of range 1..65536").
   end
   if Hal.is_sim(u.dev) then
-    Hal.check_fault(u.dev, "uart:" + u.port_path).
-    let cur as Text be Conversion.expect_text(u.dev.sim_uart_rx[u.port_path]).
+    Hal.check_fault(u.dev, "uart:" + u.pooriat_path).
+    let cur as Text be Conversion.expect_text(u.dev.sim_uart_rx[u.pooriat_path]).
     if cur == "" then
       return "".
     end
@@ -77,10 +77,10 @@ function uart_read(u as UartPort, max_bytes as Int, timeout_ms as Int) as Text
       set take to Strings.length(cur).
     end
     let out as Text be Strings.slice(cur, 0, take).
-    set u.dev.sim_uart_rx[u.port_path] to Strings.slice(cur, take, Strings.length(cur)).
+    set u.dev.sim_uart_rx[u.pooriat_path] to Strings.slice(cur, take, Strings.length(cur)).
     return out.
   end
-  let res as Any be Hal.rpc_call(u.dev, "uart.read", { "path": u.port_path, "max_bytes": max_bytes, "timeout_ms": timeout_ms }).
+  let res as Any be Hal.rpc_call(u.dev, "uart.read", { "path": u.pooriat_path, "max_bytes": max_bytes, "timeout_ms": timeout_ms }).
   return Conversion.expect_text(res).
 end
 
@@ -93,7 +93,7 @@ function uart_close(u as UartPort) as Void
     return.
   end
   if not Hal.is_sim(u.dev) then
-    Hal.rpc_call(u.dev, "uart.close", { "path": u.port_path }).
+    Hal.rpc_call(u.dev, "uart.close", { "path": u.pooriat_path }).
   end
   set u.is_open to false.
 end
