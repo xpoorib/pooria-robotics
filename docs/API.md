@@ -22,5 +22,5 @@ All modules live under `src/` and compile cleanly on stock `pooria 0.1.0`.
 | `Diagnostics` | `board_matrix`, `discover`, `self_test`, `report_json` |
 | `Robotics` | `version`, `name`, `capabilities`, `boards`, `sim_device`, `default_safety`, `diagnose` |
 
-Check generated signatures or validate any `.por` file with `por doc src/` and
+Check generated signatures or validate any `.pooria` file with `por doc src/` and
 `por check`.

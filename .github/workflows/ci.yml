@@ -42,7 +42,7 @@ jobs:
       - name: Build and verify optional custom native runtime (por-robotics)
         run: |
           bash integration/build.sh .upstream/pooria-language
-          ./build/por-robotics check integration/lib/RoboticsNative.por
+          ./build/por-robotics check integration/lib/RoboticsNative.pooria
 
   clang-sanitizers:
     name: C host bridge (Ubuntu, Clang + ASan/UBSan)

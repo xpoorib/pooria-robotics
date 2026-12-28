@@ -19,7 +19,7 @@ tar -C "$src" --exclude=.git --exclude=por --exclude=node_modules \
     --exclude='tests/unit' --exclude='tests/pkg' --exclude='fuzz/pfuzz' -cf - . | tar -C "$out" -xf -
 
 cp "$root/integration/natives_robotics.c" "$out/src/robotics_native.inc"
-cp "$root/integration/lib/RoboticsNative.por" "$out/lib/RoboticsNative.por"
+cp "$root/integration/lib/RoboticsNative.pooria" "$out/lib/RoboticsNative.pooria"
 
 python3 - "$out" <<'PY'
 from pathlib import Path

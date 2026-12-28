@@ -2,7 +2,7 @@
 
 ## Completed in v0.1.0
 - Verified POORIA 0.1.0 runtime capabilities and limitations against source.
-- Shipped full POORIA-first robotics SDK (`src/*.por`) running on stock `por`.
+- Shipped full POORIA-first robotics SDK (`src/*.pooria`) running on stock `por`.
 - Shipped dependency-free C11 host hardware bridge (`pooria-hw-bridge`) with
   POSIX `termios` UART/PTY, Linux GPIO v2 chardev, I2C, SPI, sysfs PWM, and
   raw-hex TCP relay.

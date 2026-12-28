@@ -28,7 +28,7 @@ We inspected `xpoorib/pooria-language` (`b52ee819d0db11346a1edef8ec707cb72189615
 To keep the SDK **honest, immediately usable on stock `por`, and capable of
 real host hardware I/O**, POORIA Robotics has three cleanly separated layers:
 
-1. **POORIA Robotics SDK (`src/*.por`)** — runs on **stock `por` 0.1.0**:
+1. **POORIA Robotics SDK (`src/*.pooria`)** — runs on **stock `por` 0.1.0**:
    HAL (`sim` and `bridge` backends), GPIO, digital/analog I/O, PWM, Servo/DC
    motor/Stepper, Serial/UART framing (CRC-32), I2C, SPI, Temperature/Distance/
    IMU/Motion sensors, Wi-Fi/BLE abstractions, MQTT 3.1.1 wire codec & client,
@@ -88,15 +88,15 @@ make POR=../pooria-language/por test test-c-asan
 
 ```sh
 POR=../pooria-language/por
-$POR run examples/01_led_control.por
-$POR run examples/02_sensor_reading.por
-$POR run examples/03_educational_robot.por
-$POR run examples/04_robotic_arm_sim.por
-$POR run examples/06_iot_mqtt_telemetry.por
+$POR run examples/01_led_control.pooria
+$POR run examples/02_sensor_reading.pooria
+$POR run examples/03_educational_robot.pooria
+$POR run examples/04_robotic_arm_sim.pooria
+$POR run examples/06_iot_mqtt_telemetry.pooria
 
 # Live host hardware bridge demo (in two terminals):
 ./pooria-hw-bridge --sim --port 8765
-BRIDGE_PORT=8765 $POR run examples/05_host_bridge_demo.por
+BRIDGE_PORT=8765 $POR run examples/05_host_bridge_demo.pooria
 ```
 
 ## Documentation

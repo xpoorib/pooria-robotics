@@ -31,7 +31,7 @@ export BRIDGE_TOKEN="$(head -c 24 /dev/urandom | base64)"
 
 Run your POORIA program against the bridge:
 ```sh
-BRIDGE_PORT=8765 BRIDGE_TOKEN="$BRIDGE_TOKEN" por run examples/05_host_bridge_demo.por
+BRIDGE_PORT=8765 BRIDGE_TOKEN="$BRIDGE_TOKEN" por run examples/05_host_bridge_demo.pooria
 ```
 
 ## 2. Arduino Uno R3 & ESP32 DevKit v1 (Companion Firmware)
@@ -67,7 +67,7 @@ separate bridge daemon, build an isolated patched runtime (mirrors
 
 ```sh
 bash integration/build.sh /path/to/pooria-language
-./build/por-robotics run your_program.por
+./build/por-robotics run your_program.pooria
 ```
 
 This leaves your upstream `pooria-language` checkout completely untouched.

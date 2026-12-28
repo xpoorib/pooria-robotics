@@ -18,9 +18,9 @@ Inspected `xpoorib/pooria-language` at commit
 
 ```
 +-------------------------------------------------------------------+
-|  User Application / Examples / Tests (.por)                       |
+|  User Application / Examples / Tests (.pooria)                       |
 +-------------------------------------------------------------------+
-|  POORIA Robotics SDK (src/*.por, stock por 0.1.0)                 |
+|  POORIA Robotics SDK (src/*.pooria, stock por 0.1.0)                 |
 |  - Control / Kinematics / Motion / Sim                            |
 |  - Actuators / Sensors / Gpio / Pwm / Bus                         |
 |  - Mqtt (3.1.1 codec) / Iot / Comms / Diagnostics                 |

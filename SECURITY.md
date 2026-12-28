@@ -16,15 +16,15 @@ unauthorized network messages can cause physical harm or hardware damage.
 | Device path allowlist & traversal rejection | `Core.safe_device_path()` + `validate_dev_path()` | Rejects `..`, spaces, `;`, non-device prefixes |
 | Zero shell execution (`system`/`popen` banned) | Entire repo | Source audit; all OS calls use direct syscalls |
 | Strict JSON parser (64 KiB line cap, depth 32, rejects embedded NUL) | `native/pooria_hw_bridge.c` | `test_bridge_unit.c` under ASan/UBSan |
-| Hard PWM/motor duty cap (`--max-duty`, default `0.85`) | SDK `Safety`, `Pwm`, C bridge, firmware | `unit_core_safety_test.por`, `integration_bridge.py` |
-| Latched emergency stop + explicit `confirm=true` reset | SDK `Safety`, C bridge, firmware | `unit_core_safety_test.por`, `test_bridge_unit.c` |
+| Hard PWM/motor duty cap (`--max-duty`, default `0.85`) | SDK `Safety`, `Pwm`, C bridge, firmware | `unit_core_safety_test.pooria`, `integration_bridge.py` |
+| Latched emergency stop + explicit `confirm=true` reset | SDK `Safety`, C bridge, firmware | `unit_core_safety_test.pooria`, `test_bridge_unit.c` |
 | Watchdog auto E-stop on idle or disconnect | SDK `Safety`, C bridge, firmware | `integration_bridge.py` (`test_watchdog_auto_estop`) |
-| Unsigned OTA manifest rejection | `Iot.validate_ota_manifest()` | `unit_mqtt_iot_comms_test.por` |
+| Unsigned OTA manifest rejection | `Iot.validate_ota_manifest()` | `unit_mqtt_iot_comms_test.pooria` |
 | No hardcoded credentials or paid cloud APIs | Entire repo | All tokens/keys injected via env/CLI |
 
 ## Explicit Non-Claims
 
-- **No built-in TLS** on the bridge RPC socket or stock `por` `Mqtt.por`:
+- **No built-in TLS** on the bridge RPC socket or stock `por` `Mqtt.pooria`:
   keep `pooria-hw-bridge` bound to `127.0.0.1` or tunnel over SSH / WireGuard /
   `stunnel` on untrusted networks.
 - **No cryptographic OTA signature verifier**: `Iot.validate_ota_manifest()`

@@ -25,16 +25,16 @@ test-c-asan: $(BRIDGE_SRC) tests/test_bridge_unit.c
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 ./$(TEST_C_BIN)_asan
 
 check:
-	@for f in src/*.por examples/*.por tests/*.por integration/lib/*.por; do \
+	@for f in src/*.pooria examples/*.pooria tests/*.pooria integration/lib/*.pooria; do \
 		$(POR) check "$$f" || exit 1; \
 	done
 
 examples:
-	$(POR) run examples/01_led_control.por
-	$(POR) run examples/02_sensor_reading.por
-	$(POR) run examples/03_educational_robot.por
-	$(POR) run examples/04_robotic_arm_sim.por
-	$(POR) run examples/06_iot_mqtt_telemetry.por
+	$(POR) run examples/01_led_control.pooria
+	$(POR) run examples/02_sensor_reading.pooria
+	$(POR) run examples/03_educational_robot.pooria
+	$(POR) run examples/04_robotic_arm_sim.pooria
+	$(POR) run examples/06_iot_mqtt_telemetry.pooria
 
 test-por:
 	$(POR) test tests

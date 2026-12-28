@@ -5,7 +5,7 @@ End-to-end integration tests for POORIA Robotics:
   2. Real POSIX PTY pair testing real `termios` UART write/read from POORIA.
   3. Bearer token auth rejection + path traversal rejection.
   4. Bridge watchdog auto-estop on idle timeout.
-  5. Real loopback MQTT 3.1.1 broker talking to POORIA `Mqtt.por` through
+  5. Real loopback MQTT 3.1.1 broker talking to POORIA `Mqtt.pooria` through
      `pooria-hw-bridge`'s raw-hex TCP relay (CONNECT/CONNACK/SUBSCRIBE/
      SUBACK/PUBLISH QoS 1/PUBACK/PINGREQ/PINGRESP/DISCONNECT).
 """
@@ -56,7 +56,7 @@ def rpc(port, obj):
 
 def run_por_program(src_text, env=None):
     with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".por", dir=str(ROOT / "tests"), delete=False
+        mode="w", suffix=".pooria", dir=str(ROOT / "tests"), delete=False
     ) as tf:
         tf.write(src_text)
         path = tf.name
@@ -89,7 +89,7 @@ class MiniMqttBroker:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(2)
-        self.port = self.sock.getsockname()[1]
+        self.pooriat = self.sock.getsockname()[1]
         self.received_publishes = []
         self.received_subscribes = []
         self.saw_ping = False
@@ -173,7 +173,7 @@ def test_example_05_bridge():
     proc, port = start_bridge("--sim", "--max-duty", "0.75", "--token", "ci-secret")
     try:
         res = subprocess.run(
-            [POR_BIN, "run", str(ROOT / "examples" / "05_host_bridge_demo.por")],
+            [POR_BIN, "run", str(ROOT / "examples" / "05_host_bridge_demo.pooria")],
             cwd=str(ROOT),
             env={**os.environ, "BRIDGE_HOST": "127.0.0.1", "BRIDGE_PORT": str(port), "BRIDGE_TOKEN": "ci-secret"},
             capture_output=True,
@@ -271,7 +271,7 @@ use "../src/Core".
 use "../src/Hal".
 use "../src/Mqtt".
 let dev as HalDevice be Hal.connect_bridge("127.0.0.1", {port}, "", 2000, Hal.profile_raspberry_pi()).
-let mq as MqttClient be Mqtt.new_bridge_client(dev, "127.0.0.1", {broker.port}, "pooria-ci", 30).
+let mq as MqttClient be Mqtt.new_bridge_client(dev, "127.0.0.1", {broker.pooriat}, "pooria-ci", 30).
 assert(Core.is_ok(Mqtt.connect(mq, "", "")), "MQTT CONNECT/CONNACK failed").
 assert(Core.is_ok(Mqtt.subscribe(mq, "robots/+/telemetry", 0)), "MQTT SUBSCRIBE failed").
 assert(Core.is_ok(Mqtt.publish(mq, "robots/ci/telemetry", "temp=25.5", 1, false)), "MQTT PUBLISH QoS1 failed").

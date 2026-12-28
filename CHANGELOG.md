@@ -3,7 +3,7 @@
 ## 0.1.0 — 2026-12-23 (Initial Pre-1.0 Release)
 
 ### Added
-- **Core POORIA Robotics SDK (`src/*.por`, 17 modules)** verified on stock
+- **Core POORIA Robotics SDK (`src/*.pooria`, 17 modules)** verified on stock
   `pooria 0.1.0` (`b52ee819d0db11346a1edef8ec707cb721896152`):
   - `Core`: error taxonomy, `ok_result`/`err_result`, finite/pin/I2C/byte
     validation, clamping, `acos`/`asin` via `atan2`, bitwise & endian decoders,
@@ -47,7 +47,7 @@
   `termios` UART/PTY, Linux `gpio.h` v2 chardev, `i2c-dev`, `spidev`, sysfs
   PWM, raw-hex TCP relay, and `/dev/*` + `/sys/class/*` discovery.
 - **Optional In-Process Runtime (`integration/`)**: `build.sh` +
-  `natives_robotics.c` + `RoboticsNative.por` (following `pooria-db` pattern).
+  `natives_robotics.c` + `RoboticsNative.pooria` (following `pooria-db` pattern).
 - **Companion Firmware (`firmware/`)**: Arduino Uno R3 and ESP32 DevKit v1
   C++ sketches (explicitly not native POORIA MCU execution).
 - **Examples (6)**, **tests** (7 POORIA unit suites, C ASan/UBSan unit tests,
