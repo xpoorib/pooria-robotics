@@ -3,16 +3,16 @@
 use Collections.
 use Conversion.
 use Time.
-use "Core".
+use "Core.por".
 
-type SafetyLimits { max_motor_speed as Num, max_motor_accel as Num, max_current_a as Num, min_servo_deg as Num, max_servo_deg as Num, max_linear_mps as Num, max_angular_rps as Num, watchdog_ms as Int }
+type SafetyLimits { max_motor_speed as Num, max_motor_accel as Num, max_pwm_duty as Num, max_current_a as Num, min_servo_deg as Num, max_servo_deg as Num, max_linear_mps as Num, max_angular_radps as Num, watchdog_ms as Int }
 
 type FaultEvent { timestamp_ms as Int, category as Text, source as Text, message as Text }
 
 type SafetyGuard { limits as SafetyLimits, estop_active as Bool, estop_reason as Text, last_heartbeat_ms as Int, faults as List[Any], stop_hooks as List[Any], current_draw_a as Num }
 
 function default_limits() as SafetyLimits
-  return SafetyLimits { max_motor_speed: 0.85, max_motor_accel: 2.0, max_current_a: 3.0, min_servo_deg: 5.0, max_servo_deg: 175.0, max_linear_mps: 1.0, max_angular_rps: 2.5, watchdog_ms: 500 }.
+  return SafetyLimits { max_motor_speed: 0.85, max_motor_accel: 2.0, max_pwm_duty: 0.85, max_current_a: 3.0, min_servo_deg: 5.0, max_servo_deg: 175.0, max_linear_mps: 1.0, max_angular_radps: 2.5, watchdog_ms: 500 }.
 end
 
 function strict_limits(max_speed as Num, max_accel as Num, watchdog_ms as Int) as SafetyLimits
@@ -25,11 +25,17 @@ function strict_limits(max_speed as Num, max_accel as Num, watchdog_ms as Int) a
   if watchdog_ms < 0 then
     Core.raise_robotics(Core.ERR_VALIDATION, "watchdog_ms must be >= 0").
   end
-  return SafetyLimits { max_motor_speed: max_speed, max_motor_accel: max_accel, max_current_a: 2.5, min_servo_deg: 10.0, max_servo_deg: 170.0, max_linear_mps: 0.6, max_angular_rps: 1.8, watchdog_ms: watchdog_ms }.
+  return SafetyLimits { max_motor_speed: max_speed, max_motor_accel: max_accel, max_pwm_duty: 0.85, max_current_a: 2.5, min_servo_deg: 10.0, max_servo_deg: 170.0, max_linear_mps: 0.6, max_angular_radps: 1.8, watchdog_ms: watchdog_ms }.
+end
+
+# Monotonic milliseconds for watchdog/debounce decisions. Wall-clock timestamps
+# remain in fault records for diagnostics, but must not drive timeout logic.
+function monotonic_ms() as Int
+  return Core.monotonic_ms().
 end
 
 function new_guard(limits as SafetyLimits) as SafetyGuard
-  return SafetyGuard { limits: limits, estop_active: false, estop_reason: "", last_heartbeat_ms: Time.now(), faults: [], stop_hooks: [], current_draw_a: 0.0 }.
+  return SafetyGuard { limits: limits, estop_active: false, estop_reason: "", last_heartbeat_ms: monotonic_ms(), faults: [], stop_hooks: [], current_draw_a: 0.0 }.
 end
 
 function record_fault(guard as SafetyGuard, category as Text, source as Text, message as Text) as Void
@@ -72,14 +78,14 @@ function reset_estop(guard as SafetyGuard, confirm as Bool, operator_note as Tex
   end
   set guard.estop_active to false.
   set guard.estop_reason to "".
-  set guard.last_heartbeat_ms to Time.now().
+  set guard.last_heartbeat_ms to monotonic_ms().
   set guard.current_draw_a to 0.0.
   record_fault(guard, "info", "safety", "E-stop cleared by operator: " + operator_note).
   return Core.ok_result(true).
 end
 
 function feed_watchdog(guard as SafetyGuard) as Void
-  set guard.last_heartbeat_ms to Time.now().
+  set guard.last_heartbeat_ms to monotonic_ms().
 end
 
 function check_watchdog(guard as SafetyGuard, now_ms as Int) as Bool
@@ -87,11 +93,19 @@ function check_watchdog(guard as SafetyGuard, now_ms as Int) as Bool
     return true.
   end
   let elapsed as Int be now_ms - guard.last_heartbeat_ms.
+  if elapsed < 0 then
+    trigger_estop(guard, "watchdog clock moved backwards").
+    return false.
+  end
   if elapsed > guard.limits.watchdog_ms then
     trigger_estop(guard, "watchdog timeout after " + to_text(elapsed) + "ms").
     return false.
   end
   return true.
+end
+
+function check_watchdog_current(guard as SafetyGuard) as Bool
+  return check_watchdog(guard, monotonic_ms()).
 end
 
 function assert_motion_allowed(guard as SafetyGuard) as Void
@@ -112,6 +126,8 @@ end
 function slew_limit(prev as Num, target as Num, max_rate as Num, dt_s as Num) as Num
   Core.require_finite(prev, "prev").
   Core.require_finite(target, "target").
+  Core.require_finite(max_rate, "maximum slew rate").
+  Core.require_finite(dt_s, "slew dt_s").
   if dt_s <= 0.0 or max_rate <= 0.0 then
     return prev.
   end
@@ -133,6 +149,9 @@ end
 
 function report_current(guard as SafetyGuard, amps as Num) as Bool
   Core.require_finite(amps, "current_a").
+  if amps < 0.0 then
+    Core.raise_robotics(Core.ERR_VALIDATION, "current draw must be >= 0").
+  end
   set guard.current_draw_a to amps.
   if amps > guard.limits.max_current_a then
     trigger_estop(guard, "overcurrent " + to_text(amps) + "A > " + to_text(guard.limits.max_current_a) + "A").
@@ -152,5 +171,5 @@ function clear_faults(guard as SafetyGuard) as Void
 end
 
 function status_map(guard as SafetyGuard) as Map[Any, Any]
-  return { "estop_active": guard.estop_active, "estop_reason": guard.estop_reason, "max_motor_speed": guard.limits.max_motor_speed, "max_motor_accel": guard.limits.max_motor_accel, "max_current_a": guard.limits.max_current_a, "current_draw_a": guard.current_draw_a, "watchdog_ms": guard.limits.watchdog_ms, "fault_count": len(guard.faults) }.
+  return { "estop_active": guard.estop_active, "estop_reason": guard.estop_reason, "max_motor_speed": guard.limits.max_motor_speed, "max_motor_accel": guard.limits.max_motor_accel, "max_pwm_duty": guard.limits.max_pwm_duty, "max_current_a": guard.limits.max_current_a, "current_draw_a": guard.current_draw_a, "watchdog_ms": guard.limits.watchdog_ms, "fault_count": len(guard.faults) }.
 end

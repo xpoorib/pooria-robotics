@@ -2,16 +2,16 @@
 # Run bridge first:
 #   ./pooria-hw-bridge --sim --port 8765
 # Then:
-#   ./por run examples/05_host_bridge_demo.pooria
+#   ./por run examples/05_host_bridge_demo.por
 use Conversion.
 use Files.
-use "../src/Bus".
-use "../src/Diagnostics".
-use "../src/Gpio".
-use "../src/Hal".
-use "../src/Pwm".
-use "../src/Safety".
-use "../src/Sensors".
+use "../src/Bus.por".
+use "../src/Diagnostics.por".
+use "../src/Gpio.por".
+use "../src/Hal.por".
+use "../src/Pwm.por".
+use "../src/Safety.por".
+use "../src/Sensors.por".
 
 print("=== POORIA Robotics: Example 05 - Host Hardware Bridge Demo ===").
 let host as Text be Files.env_or("BRIDGE_HOST", "127.0.0.1").

@@ -1,9 +1,9 @@
 # Example 04: Simulated 2-DOF Planar & 3-DOF Articulated Robotic Arm
 use Conversion.
-use "../src/Core".
-use "../src/Kinematics".
-use "../src/Safety".
-use "../src/Sim".
+use "../src/Core.por".
+use "../src/Kinematics.por".
+use "../src/Safety.por".
+use "../src/Sim.por".
 
 print("=== POORIA Robotics: Example 04 - Simulated Robotic Arm ===").
 let guard as SafetyGuard be Safety.new_guard(Safety.default_limits()).

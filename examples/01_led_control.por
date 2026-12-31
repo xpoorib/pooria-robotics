@@ -1,8 +1,8 @@
 # Example 01: LED Control, PWM Breathing, and Debounced Button Input (Simulation)
-use "../src/Core".
-use "../src/Gpio".
-use "../src/Hal".
-use "../src/Pwm".
+use "../src/Core.por".
+use "../src/Gpio.por".
+use "../src/Hal.por".
+use "../src/Pwm.por".
 
 print("=== POORIA Robotics: Example 01 - LED Control ===").
 let board as HalDevice be Hal.new_sim(Hal.profile_arduino_uno()).

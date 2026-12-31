@@ -510,6 +510,26 @@ static long long now_ms_mono(void) {
   return (long long)ts.tv_sec * 1000LL + (long long)(ts.tv_nsec / 1000000LL);
 }
 
+static bool parse_int_arg(const char *s, long long lo, long long hi, long long *out) {
+  if (!s || !*s) return false;
+  char *end = NULL;
+  errno = 0;
+  long long value = strtoll(s, &end, 10);
+  if (errno == ERANGE || !end || *end != '\0' || value < lo || value > hi) return false;
+  *out = value;
+  return true;
+}
+
+static bool parse_num_arg(const char *s, double lo, double hi, double *out) {
+  if (!s || !*s) return false;
+  char *end = NULL;
+  errno = 0;
+  double value = strtod(s, &end);
+  if (errno == ERANGE || !end || *end != '\0' || !isfinite(value) || value < lo || value > hi) return false;
+  *out = value;
+  return true;
+}
+
 static speed_t baud_to_termios(long long baud) {
   switch (baud) {
     case 300: return B300;
@@ -552,6 +572,7 @@ typedef struct {
   char pwmchip[129];
   /* Simulated state */
   bool sim_gpio[MAX_SIM_PINS];
+  int sim_edge[MAX_SIM_PINS];
   double sim_analog[MAX_SIM_PINS];
   double sim_pwm[MAX_PWM_CH];
   int sim_pwm_freq[MAX_PWM_CH];
@@ -561,6 +582,10 @@ typedef struct {
   bool sim_i2c_present[128];
   char sim_wifi_ssid[64];
   char sim_ble_addr[32];
+  /* Small deterministic GATT model used only by --sim. */
+  char sim_ble_uuid[8][64];
+  uint8_t sim_ble_data[8][256];
+  size_t sim_ble_len[8];
   /* Real OS descriptors */
   UartSlot uarts[MAX_UART_PORTS];
   I2cSlot i2cs[MAX_I2C_BUSES];
@@ -607,7 +632,8 @@ static void state_estop_all(BridgeState *st, const char *reason) {
     }
   }
   if (!st->sim_mode) {
-    for (int ch = 0; ch < 8; ch++) {
+    /* A bridge may manage more than eight PWM channels. */
+    for (int ch = 0; ch < MAX_PWM_CH; ch++) {
       char path[256];
       snprintf(path, sizeof path, "%s/pwm%d/duty_cycle", st->pwmchip, ch);
       int fd = open(path, O_WRONLY);
@@ -715,6 +741,61 @@ static bool write_sysfs_str(const char *path, const char *val) {
   return w == (ssize_t)n;
 }
 
+/* Bounded readiness wait used by the real transports. */
+static int wait_fd_timeout(int fd, bool for_write, int timeout_ms) {
+  fd_set fds;
+  FD_ZERO(&fds);
+  FD_SET(fd, &fds);
+  struct timeval tv;
+  tv.tv_sec = timeout_ms / 1000;
+  tv.tv_usec = (timeout_ms % 1000) * 1000;
+  int sr;
+  do {
+    sr = select(fd + 1, for_write ? NULL : &fds, for_write ? &fds : NULL, NULL, &tv);
+  } while (sr < 0 && errno == EINTR);
+  if (sr == 0) errno = ETIMEDOUT;
+  return sr;
+}
+
+/* send(2) may write only a prefix. Never report a partial RPC as complete. */
+static bool send_all(int fd, const char *data, size_t len) {
+  size_t done = 0;
+  while (done < len) {
+    if (wait_fd_timeout(fd, true, 2000) <= 0) {
+      if (errno == 0) errno = ETIMEDOUT;
+      return false;
+    }
+    ssize_t n = send(fd, data + done, len - done, 0);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      return false;
+    }
+    if (n == 0) { errno = EIO; return false; }
+    done += (size_t)n;
+  }
+  return true;
+}
+
+/* UART descriptors are nonblocking; wait for writability and finish the
+ * complete payload instead of silently returning a short write. */
+static bool write_all_fd(int fd, const unsigned char *data, size_t len) {
+  size_t done = 0;
+  while (done < len) {
+    ssize_t n = write(fd, data + done, len - done);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        if (wait_fd_timeout(fd, true, 2000) <= 0) { errno = ETIMEDOUT; return false; }
+        continue;
+      }
+      return false;
+    }
+    if (n == 0) { errno = EIO; return false; }
+    done += (size_t)n;
+  }
+  return true;
+}
+
 /* ---- Slot lookups ----------------------------------------------------- */
 
 static UartSlot *find_uart(BridgeState *st, const char *path) {
@@ -793,6 +874,27 @@ static int tcp_connect_timeout(const char *host, int port, int timeout_ms) {
   return fd;
 }
 
+/* ---- Capability advertisement ---------------------------------------- */
+
+/* Capabilities describe implemented drivers/transports, not attached devices.
+ * Discovery remains necessary before touching a particular /dev node. */
+static const char *capability_json(bool sim_mode) {
+  if (sim_mode) {
+    return "{\"gpio\":true,\"gpio_edge_count\":true,\"pwm\":true,\"adc\":true,\"dac\":true,"
+           "\"uart\":true,\"uart_hex\":true,\"i2c\":true,\"spi\":true,"
+           "\"stepper\":true,\"hcsr04\":true,\"wifi_scan\":true,"
+           "\"wifi_status\":true,\"wifi_connect\":true,\"wifi_disconnect\":true,"
+           "\"ble_scan\":true,\"ble_connect\":true,\"ble_gatt\":true,"
+           "\"ble_disconnect\":true,\"tcp\":true,\"discover\":true}";
+  }
+  return "{\"gpio\":true,\"gpio_edge_count\":false,\"pwm\":true,\"adc\":false,\"dac\":false,"
+         "\"uart\":true,\"uart_hex\":true,\"i2c\":true,\"spi\":true,"
+         "\"stepper\":false,\"hcsr04\":false,\"wifi_scan\":false,"
+         "\"wifi_status\":false,\"wifi_connect\":false,\"wifi_disconnect\":false,"
+         "\"ble_scan\":false,\"ble_connect\":false,\"ble_gatt\":false,"
+         "\"ble_disconnect\":false,\"tcp\":true,\"discover\":true}";
+}
+
 /* ---- RPC dispatcher --------------------------------------------------- */
 
 static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
@@ -819,16 +921,21 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
   JVal *params = j_get(req, "params");
   st->last_cmd_ms = now_ms_mono();
 
-  if (strcmp(op, "ping") == 0) {
-    char buf[256];
-    snprintf(buf, sizeof buf,
-      "{\"ok\":true,\"protocol\":%d,\"backend\":%s,\"estop\":%s,\"max_duty\":%.4f,\"watchdog_ms\":%lld}",
-      BRIDGE_PROTOCOL_VERSION,
-      st->sim_mode ? "\"sim\"" : "\"host-linux\"",
-      st->estop ? "true" : "false",
-      st->max_duty,
-      st->watchdog_ms);
-    resp_ok_raw(out, id, buf);
+  if (strcmp(op, "ping") == 0 || strcmp(op, "capabilities") == 0) {
+    if (strcmp(op, "capabilities") == 0) {
+      resp_ok_raw(out, id, capability_json(st->sim_mode));
+    } else {
+      char buf[2048];
+      snprintf(buf, sizeof buf,
+        "{\"ok\":true,\"protocol\":%d,\"backend\":%s,\"estop\":%s,\"max_duty\":%.4f,\"watchdog_ms\":%lld,\"capabilities\":%s}",
+        BRIDGE_PROTOCOL_VERSION,
+        st->sim_mode ? "\"sim\"" : "\"host-linux\"",
+        st->estop ? "true" : "false",
+        st->max_duty,
+        st->watchdog_ms,
+        capability_json(st->sim_mode));
+      resp_ok_raw(out, id, buf);
+    }
   } else if (strcmp(op, "estop") == 0) {
     const char *reason = j_get_str(params, "reason");
     state_estop_all(st, reason ? reason : "rpc estop");
@@ -869,8 +976,13 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
   } else if (strcmp(op, "gpio.mode") == 0) {
     long long pin = -1;
     const char *mode = j_get_str(params, "mode");
-    if (!j_get_int(params, "pin", &pin) || pin < 0 || pin >= MAX_SIM_PINS || !mode) {
+    bool valid_mode = mode && (strcmp(mode, "input") == 0 ||
+      strcmp(mode, "input_pullup") == 0 || strcmp(mode, "input_pulldown") == 0 ||
+      strcmp(mode, "output") == 0);
+    if (!j_get_int(params, "pin", &pin) || pin < 0 || pin >= MAX_SIM_PINS || !valid_mode) {
       resp_err(out, id, "validation", "gpio.mode requires valid pin and mode");
+    } else if (!st->sim_mode && strcmp(mode, "input") != 0 && strcmp(mode, "output") != 0) {
+      resp_err(out, id, "unsupported", "Linux GPIO bias modes require a GPIO v2 bias-capable driver update");
     } else if (st->sim_mode) {
       resp_ok_raw(out, id, "true");
     } else {
@@ -922,6 +1034,7 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
     } else if (st->estop && val) {
       resp_err(out, id, "estop", "high output blocked while E-stop is latched");
     } else if (st->sim_mode) {
+      if (st->sim_gpio[pin] != val) st->sim_edge[pin]++;
       st->sim_gpio[pin] = val;
       resp_ok_raw(out, id, "true");
     } else {
@@ -968,6 +1081,17 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
 #else
       resp_err(out, id, "unsupported", "Linux GPIO v2 chardev unavailable on this host");
 #endif
+    }
+  } else if (strcmp(op, "gpio.edge_count") == 0) {
+    long long pin = -1;
+    if (!j_get_int(params, "pin", &pin) || pin < 0 || pin >= MAX_SIM_PINS) {
+      resp_err(out, id, "validation", "gpio.edge_count requires a valid pin");
+    } else if (!st->sim_mode) {
+      resp_err(out, id, "unsupported", "GPIO edge counting requires a GPIO event/edge driver; polled reads are not edge counts");
+    } else {
+      char nb[32];
+      snprintf(nb, sizeof nb, "%d", st->sim_edge[pin]);
+      resp_ok_raw(out, id, nb);
     }
   } else if (strcmp(op, "pwm.open") == 0) {
     long long pin = -1, freq = 0;
@@ -1074,7 +1198,10 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
           resp_err(out, id, "hardware", strerror(errno));
         } else {
           struct termios tio;
-          if (tcgetattr(fd, &tio) == 0) {
+          if (tcgetattr(fd, &tio) < 0) {
+            close(fd);
+            resp_err(out, id, "hardware", "tcgetattr failed; not a configurable serial port");
+          } else {
             tio.c_iflag &= (tcflag_t)~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF | IXANY);
             tio.c_oflag &= (tcflag_t)~OPOST;
             tio.c_lflag &= (tcflag_t)~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
@@ -1084,12 +1211,54 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
             tio.c_cc[VTIME] = 0;
             cfsetispeed(&tio, sp);
             cfsetospeed(&tio, sp);
-            (void)tcsetattr(fd, TCSANOW, &tio);
+            if (tcsetattr(fd, TCSANOW, &tio) < 0) {
+              close(fd);
+              resp_err(out, id, "hardware", "tcsetattr failed; UART was not configured");
+            } else {
+              snprintf(slot->path, sizeof slot->path, "%s", path);
+              slot->fd = fd;
+              slot->baud = baud;
+              resp_ok_raw(out, id, "true");
+            }
           }
-          snprintf(slot->path, sizeof slot->path, "%s", path);
-          slot->fd = fd;
-          slot->baud = baud;
-          resp_ok_raw(out, id, "true");
+        }
+      }
+    }
+  } else if (strcmp(op, "uart.write_hex") == 0) {
+    const char *path = j_get_str(params, "path");
+    const char *hex = j_get_str(params, "hex");
+    if (!validate_dev_path(path, "uart") || !hex) {
+      resp_err(out, id, "validation", "uart.write_hex requires a valid path and hex payload");
+    } else {
+      size_t bn = 0;
+      unsigned char *raw = hex_decode_bytes(hex, &bn);
+      if (!raw) {
+        resp_err(out, id, "validation", "invalid UART hex payload");
+      } else if (st->sim_mode && strncmp(path, "/dev/pts/", 9) != 0) {
+        if (st->sim_uart_len + bn >= sizeof st->sim_uart_buf) {
+          free(raw);
+          resp_err(out, id, "limit", "simulated UART buffer full");
+        } else {
+          memcpy(st->sim_uart_buf + st->sim_uart_len, raw, bn);
+          st->sim_uart_len += bn;
+          st->sim_uart_buf[st->sim_uart_len] = '\0';
+          free(raw);
+          char nb[32]; snprintf(nb, sizeof nb, "%zu", bn);
+          resp_ok_raw(out, id, nb);
+        }
+      } else {
+        UartSlot *slot = find_uart(st, path);
+        if (!slot) {
+          free(raw);
+          resp_err(out, id, "bus", "UART port not open");
+        } else if (!write_all_fd(slot->fd, raw, bn)) {
+          int saved = errno;
+          free(raw);
+          resp_err(out, id, "bus", strerror(saved));
+        } else {
+          free(raw);
+          char nb[32]; snprintf(nb, sizeof nb, "%zu", bn);
+          resp_ok_raw(out, id, nb);
         }
       }
     }
@@ -1100,27 +1269,87 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       resp_err(out, id, "validation", "uart.write requires valid path and data");
     } else if (st->sim_mode && strncmp(path, "/dev/pts/", 9) != 0) {
       size_t n = strlen(data);
-      if (st->sim_uart_len + n < sizeof st->sim_uart_buf) {
+      if (st->sim_uart_len + n >= sizeof st->sim_uart_buf) {
+        resp_err(out, id, "limit", "simulated UART TX buffer full");
+      } else {
         memcpy(st->sim_uart_buf + st->sim_uart_len, data, n);
         st->sim_uart_len += n;
         st->sim_uart_buf[st->sim_uart_len] = '\0';
+        char numbuf[32];
+        snprintf(numbuf, sizeof numbuf, "%zu", n);
+        resp_ok_raw(out, id, numbuf);
       }
-      char numbuf[32];
-      snprintf(numbuf, sizeof numbuf, "%zu", n);
-      resp_ok_raw(out, id, numbuf);
     } else {
       UartSlot *slot = find_uart(st, path);
       if (!slot) {
         resp_err(out, id, "bus", "UART port not open");
       } else {
         size_t n = strlen(data);
-        ssize_t w = write(slot->fd, data, n);
-        if (w < 0) {
+        if (!write_all_fd(slot->fd, (const unsigned char *)data, n)) {
           resp_err(out, id, "bus", strerror(errno));
         } else {
           char numbuf[32];
-          snprintf(numbuf, sizeof numbuf, "%zd", w);
+          snprintf(numbuf, sizeof numbuf, "%zu", n);
           resp_ok_raw(out, id, numbuf);
+        }
+      }
+    }
+  } else if (strcmp(op, "uart.read_hex") == 0) {
+    const char *path = j_get_str(params, "path");
+    long long max_b = 256, timeout_ms = 200;
+    (void)j_get_int(params, "max_bytes", &max_b);
+    (void)j_get_int(params, "timeout_ms", &timeout_ms);
+    if (!validate_dev_path(path, "uart") || max_b < 1 || max_b > 8192 || timeout_ms < 0 || timeout_ms > 10000) {
+      resp_err(out, id, "validation", "invalid uart.read_hex params");
+    } else if (st->sim_mode && strncmp(path, "/dev/pts/", 9) != 0) {
+      size_t take = st->sim_uart_len < (size_t)max_b ? st->sim_uart_len : (size_t)max_b;
+      char *hex = hex_encode_bytes((const unsigned char *)st->sim_uart_buf, take);
+      if (!hex) {
+        resp_err(out, id, "hardware", "oom");
+      } else {
+        memmove(st->sim_uart_buf, st->sim_uart_buf + take, st->sim_uart_len - take);
+        st->sim_uart_len -= take;
+        st->sim_uart_buf[st->sim_uart_len] = '\0';
+        SBuf s; sb_init(&s); sb_append_json_str(&s, hex);
+        resp_ok_raw(out, id, s.data ? s.data : "\"\"");
+        sb_free(&s);
+        free(hex);
+      }
+    } else {
+      UartSlot *slot = find_uart(st, path);
+      if (!slot) {
+        resp_err(out, id, "bus", "UART port not open");
+      } else {
+        int sr = wait_fd_timeout(slot->fd, false, (int)timeout_ms);
+        if (sr < 0) {
+          resp_err(out, id, "bus", strerror(errno));
+        } else if (sr == 0) {
+          resp_ok_raw(out, id, "\"\"");
+        } else {
+          unsigned char *buf = malloc((size_t)max_b);
+          if (!buf) {
+            resp_err(out, id, "hardware", "oom");
+          } else {
+            ssize_t r = read(slot->fd, buf, (size_t)max_b);
+            if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+              free(buf);
+              resp_ok_raw(out, id, "\"\"");
+            } else if (r < 0) {
+              int saved = errno;
+              free(buf);
+              resp_err(out, id, "bus", strerror(saved));
+            } else {
+              char *hex = hex_encode_bytes(buf, (size_t)r);
+              free(buf);
+              if (!hex) resp_err(out, id, "hardware", "oom");
+              else {
+                SBuf s; sb_init(&s); sb_append_json_str(&s, hex);
+                resp_ok_raw(out, id, s.data ? s.data : "\"\"");
+                sb_free(&s);
+                free(hex);
+              }
+            }
+          }
         }
       }
     }
@@ -1129,7 +1358,7 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
     long long max_b = 256, timeout_ms = 200;
     (void)j_get_int(params, "max_bytes", &max_b);
     (void)j_get_int(params, "timeout_ms", &timeout_ms);
-    if (!validate_dev_path(path, "uart") || max_b < 1 || max_b > 8192) {
+    if (!validate_dev_path(path, "uart") || max_b < 1 || max_b > 65536 || timeout_ms < 0 || timeout_ms > 10000) {
       resp_err(out, id, "validation", "invalid uart.read params");
     } else if (st->sim_mode && strncmp(path, "/dev/pts/", 9) != 0) {
       size_t take = st->sim_uart_len < (size_t)max_b ? st->sim_uart_len : (size_t)max_b;
@@ -1153,23 +1382,23 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       } else {
         if (timeout_ms < 0) timeout_ms = 0;
         if (timeout_ms > 10000) timeout_ms = 10000;
-        fd_set rf;
-        FD_ZERO(&rf);
-        FD_SET(slot->fd, &rf);
-        struct timeval tv;
-        tv.tv_sec = timeout_ms / 1000;
-        tv.tv_usec = (timeout_ms % 1000) * 1000;
-        int sr = select(slot->fd + 1, &rf, NULL, NULL, &tv);
-        if (sr <= 0) {
+        int sr = wait_fd_timeout(slot->fd, false, (int)timeout_ms);
+        if (sr < 0) {
+          resp_err(out, id, "bus", strerror(errno));
+        } else if (sr == 0) {
           resp_ok_raw(out, id, "\"\"");
         } else {
           char *buf = malloc((size_t)max_b + 1);
           if (!buf) { resp_err(out, id, "hardware", "oom"); }
           else {
             ssize_t r = read(slot->fd, buf, (size_t)max_b);
-            if (r < 0) {
+            if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
               free(buf);
               resp_ok_raw(out, id, "\"\"");
+            } else if (r < 0) {
+              int saved = errno;
+              free(buf);
+              resp_err(out, id, "bus", strerror(saved));
             } else {
               buf[r] = '\0';
               SBuf s; sb_init(&s); sb_append_json_str(&s, buf);
@@ -1485,11 +1714,12 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       if (!slot) { free(raw); resp_err(out, id, "disconnected", "invalid TCP relay handle"); }
       else if (!raw) resp_err(out, id, "validation", "invalid hex payload");
       else {
-        ssize_t w = send(slot->fd, raw, bn, 0);
+        bool sent = send_all(slot->fd, (const char *)raw, bn);
+        int saved = errno;
         free(raw);
-        if (w < 0) resp_err(out, id, "disconnected", strerror(errno));
+        if (!sent) resp_err(out, id, "disconnected", strerror(saved));
         else {
-          char nb[32]; snprintf(nb, sizeof nb, "%zd", w);
+          char nb[32]; snprintf(nb, sizeof nb, "%zu", bn);
           resp_ok_raw(out, id, nb);
         }
       }
@@ -1504,19 +1734,24 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       TcpSlot *slot = find_tcp(st, h);
       if (!slot) resp_err(out, id, "disconnected", "invalid TCP relay handle");
       else {
-        fd_set rf; FD_ZERO(&rf); FD_SET(slot->fd, &rf);
-        struct timeval tv;
-        tv.tv_sec = (tmo > 0 ? tmo : 100) / 1000;
-        tv.tv_usec = ((tmo > 0 ? tmo : 100) % 1000) * 1000;
-        int sr = select(slot->fd + 1, &rf, NULL, NULL, &tv);
-        if (sr <= 0) resp_ok_raw(out, id, "\"\"");
+        int wait_ms = (tmo > 0 ? tmo : 100);
+        if (wait_ms > 30000) wait_ms = 30000;
+        int sr = wait_fd_timeout(slot->fd, false, wait_ms);
+        if (sr < 0) resp_err(out, id, "disconnected", strerror(errno));
+        else if (sr == 0) resp_ok_raw(out, id, "\"\"");
         else {
           unsigned char *buf = malloc((size_t)max_b);
           if (!buf) resp_err(out, id, "hardware", "oom");
           else {
             ssize_t r = recv(slot->fd, buf, (size_t)max_b, 0);
-            if (r <= 0) { free(buf); resp_ok_raw(out, id, "\"\""); }
-            else {
+            if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+              free(buf);
+              resp_ok_raw(out, id, "\"\"");
+            } else if (r <= 0) {
+              int saved = r == 0 ? ECONNRESET : errno;
+              free(buf);
+              resp_err(out, id, "disconnected", strerror(saved));
+            } else {
               char *hex = hex_encode_bytes(buf, (size_t)r);
               free(buf);
               SBuf s; sb_init(&s); sb_append_json_str(&s, hex ? hex : "");
@@ -1534,6 +1769,105 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       if (slot) { close(slot->fd); slot->fd = -1; }
     }
     resp_ok_raw(out, id, "true");
+  } else if (strcmp(op, "wifi.connect") == 0) {
+    if (!st->sim_mode) {
+      resp_err(out, id, "unsupported", "real Wi-Fi connect requires a platform Wi-Fi driver adapter");
+    } else {
+      const char *ssid = j_get_str(params, "ssid");
+      if (!ssid || !ssid[0] || strlen(ssid) > 32) {
+        resp_err(out, id, "validation", "wifi.connect requires an SSID of 1..32 bytes");
+      } else if (strcmp(ssid, "POORIA-LAB") != 0 && strcmp(ssid, "ROBOTICS-BENCH") != 0) {
+        resp_err(out, id, "hardware", "SSID not found in simulated scan");
+      } else {
+        snprintf(st->sim_wifi_ssid, sizeof st->sim_wifi_ssid, "%s", ssid);
+        SBuf result; sb_init(&result);
+        sb_append(&result, "{\"connected\":true,\"ssid\":");
+        sb_append_json_str(&result, ssid);
+        sb_append(&result, ",\"backend\":\"sim\"}");
+        resp_ok_raw(out, id, result.data ? result.data : "{}");
+        sb_free(&result);
+      }
+    }
+  } else if (strcmp(op, "wifi.disconnect") == 0) {
+    if (!st->sim_mode) resp_err(out, id, "unsupported", "real Wi-Fi disconnect requires a platform Wi-Fi driver adapter");
+    else { st->sim_wifi_ssid[0] = '\0'; resp_ok_raw(out, id, "true"); }
+  } else if (strcmp(op, "ble.connect") == 0) {
+    if (!st->sim_mode) {
+      resp_err(out, id, "unsupported", "real BLE connect requires a BlueZ/GATT adapter");
+    } else {
+      const char *address = j_get_str(params, "address");
+      if (!address || (strcmp(address, "AA:BB:CC:DD:EE:01") != 0 && strcmp(address, "AA:BB:CC:DD:EE:02") != 0)) {
+        resp_err(out, id, "validation", "BLE address not found in simulated scan");
+      } else {
+        snprintf(st->sim_ble_addr, sizeof st->sim_ble_addr, "%s", address);
+        SBuf result; sb_init(&result);
+        sb_append(&result, "{\"connected\":true,\"address\":");
+        sb_append_json_str(&result, address);
+        sb_append(&result, ",\"backend\":\"sim\"}");
+        resp_ok_raw(out, id, result.data ? result.data : "{}");
+        sb_free(&result);
+      }
+    }
+  } else if (strcmp(op, "ble.disconnect") == 0) {
+    if (!st->sim_mode) resp_err(out, id, "unsupported", "real BLE disconnect requires a BlueZ/GATT adapter");
+    else { st->sim_ble_addr[0] = '\0'; resp_ok_raw(out, id, "true"); }
+  } else if (strcmp(op, "ble.write") == 0) {
+    if (!st->sim_mode) {
+      resp_err(out, id, "unsupported", "real BLE GATT write requires a BlueZ/GATT adapter");
+    } else if (!st->sim_ble_addr[0]) {
+      resp_err(out, id, "disconnected", "BLE device not connected");
+    } else {
+      const char *uuid = j_get_str(params, "uuid");
+      const char *hex = j_get_str(params, "hex");
+      size_t bn = 0;
+      unsigned char *raw = hex ? hex_decode_bytes(hex, &bn) : NULL;
+      if (!uuid || !uuid[0] || strlen(uuid) >= sizeof st->sim_ble_uuid[0] || !raw || bn > sizeof st->sim_ble_data[0]) {
+        free(raw);
+        resp_err(out, id, "validation", "invalid BLE characteristic UUID or hex payload");
+      } else {
+        int slot = -1;
+        int free_slot = -1;
+        for (int i = 0; i < 8; i++) {
+          if (st->sim_ble_uuid[i][0] && strcmp(st->sim_ble_uuid[i], uuid) == 0) slot = i;
+          else if (!st->sim_ble_uuid[i][0] && free_slot < 0) free_slot = i;
+        }
+        if (slot < 0) slot = free_slot;
+        if (slot < 0) {
+          free(raw);
+          resp_err(out, id, "limit", "simulated BLE characteristic table full");
+        } else {
+          if (!st->sim_ble_uuid[slot][0]) snprintf(st->sim_ble_uuid[slot], sizeof st->sim_ble_uuid[slot], "%s", uuid);
+          memcpy(st->sim_ble_data[slot], raw, bn);
+          st->sim_ble_len[slot] = bn;
+          free(raw);
+          resp_ok_raw(out, id, "true");
+        }
+      }
+    }
+  } else if (strcmp(op, "ble.read") == 0) {
+    if (!st->sim_mode) {
+      resp_err(out, id, "unsupported", "real BLE GATT read requires a BlueZ/GATT adapter");
+    } else if (!st->sim_ble_addr[0]) {
+      resp_err(out, id, "disconnected", "BLE device not connected");
+    } else {
+      const char *uuid = j_get_str(params, "uuid");
+      if (!uuid || !uuid[0]) resp_err(out, id, "validation", "BLE characteristic UUID required");
+      else {
+        int slot = -1;
+        for (int i = 0; i < 8; i++) {
+          if (st->sim_ble_uuid[i][0] && strcmp(st->sim_ble_uuid[i], uuid) == 0) slot = i;
+        }
+        if (slot < 0) resp_ok_raw(out, id, "\"\"");
+        else {
+          char *hex = hex_encode_bytes(st->sim_ble_data[slot], st->sim_ble_len[slot]);
+          SBuf result; sb_init(&result);
+          sb_append_json_str(&result, hex ? hex : "");
+          resp_ok_raw(out, id, result.data ? result.data : "\"\"");
+          sb_free(&result);
+          free(hex);
+        }
+      }
+    }
   } else if (strcmp(op, "wifi.status") == 0) {
     if (st->sim_mode) {
       SBuf s; sb_init(&s);
@@ -1545,16 +1879,7 @@ static void dispatch_rpc(BridgeState *st, const char *line, SBuf *out) {
       resp_ok_raw(out, id, s.data ? s.data : "{}");
       sb_free(&s);
     } else {
-      SBuf ifs; sb_init(&ifs);
-      append_wifi_ifaces(&ifs);
-      SBuf s; sb_init(&s);
-      sb_append(&s, "{\"supported\":");
-      sb_append(&s, (ifs.data && strcmp(ifs.data, "[]") != 0) ? "true" : "false");
-      sb_append(&s, ",\"interfaces\":");
-      sb_append(&s, ifs.data ? ifs.data : "[]");
-      sb_append(&s, ",\"backend\":\"host-linux\"}");
-      resp_ok_raw(out, id, s.data ? s.data : "{}");
-      sb_free(&ifs); sb_free(&s);
+      resp_err(out, id, "unsupported", "real Wi-Fi status requires a platform Wi-Fi driver adapter");
     }
   } else if (strcmp(op, "wifi.scan") == 0) {
     if (st->sim_mode) {
@@ -1616,7 +1941,7 @@ static int serve_client(BridgeState *st, int cfd) {
     if (len >= MAX_LINE_LEN) {
       SBuf errb; sb_init(&errb);
       resp_err(&errb, 0, "protocol", "request line exceeded 64 KiB cap");
-      if (errb.data) (void)send(cfd, errb.data, errb.len, 0);
+      if (errb.data) (void)send_all(cfd, errb.data, errb.len);
       sb_free(&errb);
       break;
     }
@@ -1633,7 +1958,7 @@ static int serve_client(BridgeState *st, int cfd) {
         SBuf out;
         sb_init(&out);
         dispatch_rpc(st, buf, &out);
-        if (out.data) (void)send(cfd, out.data, out.len, 0);
+        if (out.data) (void)send_all(cfd, out.data, out.len);
         sb_free(&out);
       }
       size_t consumed = (size_t)(nl - buf) + 1;
@@ -1670,16 +1995,39 @@ int main(int argc, char **argv) {
   state_init(&st);
 
   for (int i = 1; i < argc; i++) {
+    long long iv = 0;
+    double dv = 0.0;
     if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) host = argv[++i];
-    else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) port = atoi(argv[++i]);
+    else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+      if (!parse_int_arg(argv[++i], 0, 65535, &iv)) { fprintf(stderr, "invalid --port\n"); return 2; }
+      port = (int)iv;
+    }
     else if (strcmp(argv[i], "--sim") == 0) st.sim_mode = true;
-    else if (strcmp(argv[i], "--token") == 0 && i + 1 < argc) snprintf(st.token, sizeof st.token, "%s", argv[++i]);
-    else if (strcmp(argv[i], "--max-duty") == 0 && i + 1 < argc) st.max_duty = clamp_duty_safe(atof(argv[++i]), 1.0, false);
-    else if (strcmp(argv[i], "--watchdog-ms") == 0 && i + 1 < argc) st.watchdog_ms = atoll(argv[++i]);
-    else if (strcmp(argv[i], "--gpiochip") == 0 && i + 1 < argc) snprintf(st.gpiochip, sizeof st.gpiochip, "%s", argv[++i]);
-    else if (strcmp(argv[i], "--pwmchip") == 0 && i + 1 < argc) snprintf(st.pwmchip, sizeof st.pwmchip, "%s", argv[++i]);
+    else if (strcmp(argv[i], "--token") == 0 && i + 1 < argc) {
+      const char *token = argv[++i];
+      if (strlen(token) >= sizeof st.token) { fprintf(stderr, "token is too long\n"); return 2; }
+      snprintf(st.token, sizeof st.token, "%s", token);
+    }
+    else if (strcmp(argv[i], "--max-duty") == 0 && i + 1 < argc) {
+      if (!parse_num_arg(argv[++i], 0.0, 1.0, &dv)) { fprintf(stderr, "invalid --max-duty (expected 0..1)\n"); return 2; }
+      st.max_duty = dv;
+    }
+    else if (strcmp(argv[i], "--watchdog-ms") == 0 && i + 1 < argc) {
+      if (!parse_int_arg(argv[++i], 0, 3600000, &iv)) { fprintf(stderr, "invalid --watchdog-ms\n"); return 2; }
+      st.watchdog_ms = iv;
+    }
+    else if (strcmp(argv[i], "--gpiochip") == 0 && i + 1 < argc) {
+      const char *path = argv[++i];
+      if (strlen(path) >= sizeof st.gpiochip) { fprintf(stderr, "gpiochip path is too long\n"); return 2; }
+      snprintf(st.gpiochip, sizeof st.gpiochip, "%s", path);
+    }
+    else if (strcmp(argv[i], "--pwmchip") == 0 && i + 1 < argc) {
+      const char *path = argv[++i];
+      if (strlen(path) >= sizeof st.pwmchip) { fprintf(stderr, "pwmchip path is too long\n"); return 2; }
+      snprintf(st.pwmchip, sizeof st.pwmchip, "%s", path);
+    }
     else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) { usage(stdout); return 0; }
-    else { fprintf(stderr, "unknown option: %s\n", argv[i]); usage(stderr); return 2; }
+    else { fprintf(stderr, "unknown or incomplete option: %s\n", argv[i]); usage(stderr); return 2; }
   }
 
   signal(SIGINT, handle_sig);

@@ -1,14 +1,14 @@
 # Unit tests: World simulation, ultrasonic raycast, mobile robot navigation, arm sim, Diagnostics.
 use Conversion.
-use "../src/Actuators".
-use "../src/Core".
-use "../src/Diagnostics".
-use "../src/Hal".
-use "../src/Kinematics".
-use "../src/Motion".
-use "../src/Robotics".
-use "../src/Safety".
-use "../src/Sim".
+use "../src/Actuators.por".
+use "../src/Core.por".
+use "../src/Diagnostics.por".
+use "../src/Hal.por".
+use "../src/Kinematics.por".
+use "../src/Motion.por".
+use "../src/Robotics.por".
+use "../src/Safety.por".
+use "../src/Sim.por".
 
 let dev as HalDevice be Robotics.sim_device().
 let guard as SafetyGuard be Robotics.default_safety().

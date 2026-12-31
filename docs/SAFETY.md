@@ -9,7 +9,7 @@
    - `--max-duty` hard clamp (default `0.85`).
    - `--watchdog-ms` auto E-stop on client stall or TCP disconnect.
    - `estop` forces PWM duty to `0` and lowers registered GPIO outputs.
-3. **POORIA SDK layer (`Safety.pooria`):**
+3. **POORIA SDK layer (`Safety.por`):**
    - `SafetyLimits`: max motor speed, max accel/slew rate, max current, servo
      angle bounds, max linear/angular robot velocity, watchdog timeout.
    - **Latched E-stop:** once triggered (button, collision, watchdog, or

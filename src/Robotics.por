@@ -1,26 +1,26 @@
 # POORIA Robotics - official robotics, embedded systems, and IoT SDK facade.
 #
 # Import focused modules directly for full typed APIs:
-#   use "src/Core".
-#   use "src/Safety".
-#   use "src/Hal".
-#   use "src/Gpio".
-#   use "src/Pwm".
-#   use "src/Actuators".
-#   use "src/Bus".
-#   use "src/Sensors".
-#   use "src/Comms".
-#   use "src/Mqtt".
-#   use "src/Iot".
-#   use "src/Control".
-#   use "src/Kinematics".
-#   use "src/Motion".
-#   use "src/Sim".
-#   use "src/Diagnostics".
-use "Core".
-use "Diagnostics".
-use "Hal".
-use "Safety".
+#   use "src/Core.por".
+#   use "src/Safety.por".
+#   use "src/Hal.por".
+#   use "src/Gpio.por".
+#   use "src/Pwm.por".
+#   use "src/Actuators.por".
+#   use "src/Bus.por".
+#   use "src/Sensors.por".
+#   use "src/Comms.por".
+#   use "src/Mqtt.por".
+#   use "src/Iot.por".
+#   use "src/Control.por".
+#   use "src/Kinematics.por".
+#   use "src/Motion.por".
+#   use "src/Sim.por".
+#   use "src/Diagnostics.por".
+use "Core.por".
+use "Diagnostics.por".
+use "Hal.por".
+use "Safety.por".
 
 function version() as Text
   return Core.SDK_VERSION.

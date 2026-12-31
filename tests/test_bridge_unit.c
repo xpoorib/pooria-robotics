@@ -16,6 +16,17 @@ int main(void) {
   assert(ct_token_eq("secret123", "secret") == false);
   assert(ct_token_eq("secret123", NULL) == false);
 
+  /* Strict command-line numeric parsing (also keeps this include-based unit
+   * test honest when BRIDGE_NO_MAIN removes main()). */
+  long long iv = 0;
+  double dv = 0.0;
+  assert(parse_int_arg("8765", 0, 65535, &iv) && iv == 8765);
+  assert(!parse_int_arg("12x", 0, 65535, &iv));
+  assert(!parse_int_arg("-1", 0, 65535, &iv));
+  assert(parse_num_arg("0.75", 0.0, 1.0, &dv) && fabs(dv - 0.75) < 1e-9);
+  assert(!parse_num_arg("nan", 0.0, 1.0, &dv));
+  assert(!parse_num_arg("1.1", 0.0, 1.0, &dv));
+
   /* Device path allowlist & traversal rejection */
   assert(validate_dev_path("/dev/ttyUSB0", "uart") == true);
   assert(validate_dev_path("/dev/ttyACM0", "uart") == true);

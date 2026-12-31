@@ -1,8 +1,8 @@
 # PWM module: frequency, normalized duty cycle (0.0..1.0), and microsecond pulse control.
 use Collections.
 use Conversion.
-use "Core".
-use "Hal".
+use "Core.por".
+use "Hal.por".
 
 type PwmChannel { dev as HalDevice, pin as Int, freq_hz as Int, duty as Num, max_duty as Num, enabled as Bool }
 
@@ -29,6 +29,12 @@ function set_duty(ch as PwmChannel, duty as Num) as Num
   Core.require_finite(duty, "PWM duty").
   if not ch.enabled then
     return 0.0.
+  end
+  if not Hal.is_sim(ch.dev) then
+    if not ch.dev.connected then
+      Core.raise_robotics(Core.ERR_DISCONNECTED, "PWM requires a connected backend").
+    end
+    Hal.require_capability(ch.dev, "pwm").
   end
   let safe as Num be Core.clamp_num(duty, 0.0, ch.max_duty).
   if Hal.is_sim(ch.dev) then

@@ -1,12 +1,12 @@
 # Unit tests: Servo, DC Motor, Stepper, UART/framing/CRC32, I2C, SPI.
 use Binary.
 use Conversion.
-use "../src/Actuators".
-use "../src/Bus".
-use "../src/Core".
-use "../src/Gpio".
-use "../src/Hal".
-use "../src/Safety".
+use "../src/Actuators.por".
+use "../src/Bus.por".
+use "../src/Core.por".
+use "../src/Gpio.por".
+use "../src/Hal.por".
+use "../src/Safety.por".
 
 let dev as HalDevice be Hal.new_sim(Hal.profile_esp32()).
 let guard as SafetyGuard be Safety.new_guard(Safety.strict_limits(0.8, 2.0, 0)).
@@ -40,6 +40,12 @@ Bus.uart_write_line(uart, "PING").
 assert(Bus.sim_uart_drain_tx(dev, "/dev/ttyUSB0") == "PING\n", "UART TX captured").
 Bus.sim_uart_feed(dev, "/dev/ttyUSB0", "PONG\n").
 assert(Bus.uart_read(uart, 16, 100) == "PONG\n", "UART RX read").
+# Binary UART uses the same byte queue and preserves non-UTF-8 values.
+let binary_frame as List[Any] be Bus.frame_encode([0, 128, 255, 1]).
+assert(Bus.uart_write_bytes(uart, binary_frame) == len(binary_frame), "binary UART write length").
+assert(Binary.equal(Bus.sim_uart_drain_tx_bytes(dev, "/dev/ttyUSB0"), binary_frame), "binary UART TX preserved").
+Bus.sim_uart_feed_bytes(dev, "/dev/ttyUSB0", [0, 128, 255, 65]).
+assert(Binary.equal(Bus.uart_read_bytes(uart, 4, 100), [0, 128, 255, 65]), "binary UART RX preserved").
 Bus.uart_close(uart).
 let frame as List[Any] be Bus.frame_encode([1, 2, 3, 4]).
 let dec_ok as Map[Any, Any] be Bus.frame_decode(frame).

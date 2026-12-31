@@ -1,12 +1,11 @@
 # Example 06: IoT Device Management, Diagnostics, and MQTT 3.1.1 Telemetry
 use Conversion.
-use Time.
-use "../src/Core".
-use "../src/Diagnostics".
-use "../src/Hal".
-use "../src/Iot".
-use "../src/Mqtt".
-use "../src/Safety".
+use "../src/Core.por".
+use "../src/Diagnostics.por".
+use "../src/Hal.por".
+use "../src/Iot.por".
+use "../src/Mqtt.por".
+use "../src/Safety.por".
 
 print("=== POORIA Robotics: Example 06 - IoT & MQTT Telemetry ===").
 let dev as HalDevice be Hal.new_sim(Hal.profile_esp32()).
@@ -16,7 +15,7 @@ let report as Map[Any, Any] be Diagnostics.self_test(dev, guard).
 print("Diagnostics OK: " + to_text(report["ok"])).
 # 2. IoT registry & desired/reported device shadow.
 let reg as DeviceRegistry be Iot.new_registry().
-let t0 as Int be Time.now().
+let t0 as Int be Core.monotonic_ms().
 let node as Map[Any, Any] be Iot.register(reg, "arm-01", "Lab Arm 01", "esp32-devkit", "0.1.0", ["move", "home", "read_temp"], 5000).
 Iot.set_desired(node, "led", true).
 Iot.set_desired(node, "sample_hz", 20).

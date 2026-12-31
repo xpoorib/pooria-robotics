@@ -28,7 +28,7 @@ We inspected `xpoorib/pooria-language` (`b52ee819d0db11346a1edef8ec707cb72189615
 To keep the SDK **honest, immediately usable on stock `por`, and capable of
 real host hardware I/O**, POORIA Robotics has three cleanly separated layers:
 
-1. **POORIA Robotics SDK (`src/*.pooria`)** — runs on **stock `por` 0.1.0**:
+1. **POORIA Robotics SDK (`src/*.por`)** — runs on **stock `por` 0.1.0**:
    HAL (`sim` and `bridge` backends), GPIO, digital/analog I/O, PWM, Servo/DC
    motor/Stepper, Serial/UART framing (CRC-32), I2C, SPI, Temperature/Distance/
    IMU/Motion sensors, Wi-Fi/BLE abstractions, MQTT 3.1.1 wire codec & client,
@@ -48,22 +48,29 @@ real host hardware I/O**, POORIA Robotics has three cleanly separated layers:
    - `firmware/` — open-source **C++/Arduino companion firmware** for Arduino
      Uno R3 and ESP32 DevKit v1 (NOT native POORIA execution on MCUs).
 
+The companion sketches use JSON-lines over USB serial, but **no host
+sketch-to-RPC adapter is implemented**. `Bus.uart_*` provides raw serial I/O,
+while `Hal.connect_bridge` connects only to the host TCP bridge. A future
+adapter must implement serial framing, request/response matching, buffering,
+and capability negotiation before the sketches can be used as a HAL backend.
+
 ## Feature Status: Tested vs Untested vs Planned
 
 | Capability | Status | Details |
 |---|---|---|
-| GPIO, digital/analog I/O, PWM, debounce, LED/Button | **Tested (sim + bridge RPC)** | Physical `/dev/gpiochip*` & sysfs PWM implemented, untested on hardware in CI |
-| Servo, DC motor (H-bridge), Stepper control | **Tested (sim + safety)** | Clamping, deadband, slew limiting, E-stop hooks; stepper pulse trains require MCU |
+| GPIO digital I/O, PWM, debounce, LED/Button | **Tested (sim + bridge RPC/PTY)** | Physical `/dev/gpiochip*` & sysfs PWM implemented, untested on hardware in CI |
+| Analog ADC/DAC | **Simulated; companion handlers only** | Real host ADC/DAC is unsupported; companion sketches have no host serial RPC adapter |
+| Servo, DC motor (H-bridge), Stepper control | **Tested (sim + safety)** | Clamping, deadband, slew limiting, E-stop hooks; real stepper pulse trains are not implemented |
 | Serial / UART (`termios`) + CRC-32 framed packets | **Tested (sim + real POSIX PTY)** | Verified byte-exact over real PTY via both bridge & optional `por-robotics` |
 | I2C & SPI bus APIs | **Tested (sim + bridge RPC)** | Real Linux `i2c-dev` & `spidev` ioctls implemented, untested on hardware in CI |
-| Temp (TMP36/LM35/DHT22/BMP280), Distance (HC-SR04/Sharp IR/VL53L0X), IMU (MPU-6050) & motion | **Tested (sim & datasheet vectors)** | HC-SR04 microsecond timing on real pins requires MCU companion firmware |
-| MQTT 3.1.1 codec & client | **Tested (sim + real TCP loopback broker)** | Byte-exact `CONNECT`/`CONNACK`/`PUBLISH` QoS 0&1/`PUBACK`/`SUBSCRIBE`/`SUBACK`/`PINGREQ`/`PINGRESP`/`DISCONNECT` + `+`/`#` wildcards |
-| Wi-Fi & Bluetooth/BLE | **Tested (sim) / Partial (Linux)** | Host bridge discovers `/sys/class/net/*/wireless` and `/sys/class/bluetooth/hci*`; full scan/connect needs `nmcli`/BlueZ |
-| IoT device registry, shadow, command gating, OTA manifest checks | **Tested** | Never flashes unsigned firmware |
+| Temp (TMP36/LM35/DHT22/BMP280), Distance (HC-SR04/Sharp IR/VL53L0X), IMU (MPU-6050) & motion | **Tested (sim & datasheet vectors)** | Real HC-SR04 timing is unsupported by the current host bridge; companion sketches do not implement it |
+| MQTT 3.1.1 codec & client | **Tested (sim + real TCP loopback broker)** | Text and binary payloads, fragmented/coalesced packets, and matched PUBACK/SUBACK IDs; `+`/`#` wildcards |
+| Wi-Fi & Bluetooth/BLE | **Tested (sim); real operations unsupported** | Host bridge discovers interfaces only; real scan/connect/GATT operations require future adapters |
+| IoT device registry, shadow, command gating, OTA manifest structure | **Tested** | Structural checks only; no cryptographic signature verification or OTA flashing |
 | PID, LPF, complementary filter, diff-drive & 2-DOF/3-DOF arm FK/IK | **Tested** | Analytical IK via `atan2`, reachability & joint-limit guards, anti-windup |
 | World simulator, obstacle raycast, collision E-stop | **Tested** | Deterministic, hardware-independent |
 | Safety limits, latched E-stop, watchdog, fault log | **Tested (POORIA + C ASan/UBSan)** | Enforced in both SDK and C bridge / companion firmware |
-| Arduino Uno R3 / ESP32 DevKit v1 | **Companion firmware; untested on physical boards** | Not native POORIA execution on MCUs |
+| Arduino Uno R3 / ESP32 DevKit v1 | **Companion firmware; untested on physical boards** | Serial JSON-lines subset only; no host sketch-to-RPC adapter and not native POORIA execution on MCUs |
 | Raspberry Pi 4 / 5 | **Host bridge; untested on physical board** | Linux chardev/i2c-dev/spidev/sysfs PWM |
 | Raspberry Pi Pico (RP2040) | **Planned** | No companion firmware yet |
 | Direct POORIA execution on microcontrollers | **Not supported** | Requires a future native/C/bare-metal POORIA backend |
@@ -88,15 +95,15 @@ make POR=../pooria-language/por test test-c-asan
 
 ```sh
 POR=../pooria-language/por
-$POR run examples/01_led_control.pooria
-$POR run examples/02_sensor_reading.pooria
-$POR run examples/03_educational_robot.pooria
-$POR run examples/04_robotic_arm_sim.pooria
-$POR run examples/06_iot_mqtt_telemetry.pooria
+$POR run examples/01_led_control.por
+$POR run examples/02_sensor_reading.por
+$POR run examples/03_educational_robot.por
+$POR run examples/04_robotic_arm_sim.por
+$POR run examples/06_iot_mqtt_telemetry.por
 
 # Live host hardware bridge demo (in two terminals):
 ./pooria-hw-bridge --sim --port 8765
-BRIDGE_PORT=8765 $POR run examples/05_host_bridge_demo.pooria
+BRIDGE_PORT=8765 $POR run examples/05_host_bridge_demo.por
 ```
 
 ## Documentation

@@ -5,11 +5,11 @@
 use Collections.
 use Conversion.
 use Math.
-use "Control".
-use "Core".
-use "Kinematics".
-use "Motion".
-use "Safety".
+use "Control.por".
+use "Core.por".
+use "Kinematics.por".
+use "Motion.por".
+use "Safety.por".
 
 type BoxObstacle { x_min as Num, y_min as Num, x_max as Num, y_max as Num }
 
@@ -61,7 +61,9 @@ function raycast_distance_m(w as World2D, pose as Pose2D, sensor_yaw_rad as Num,
 end
 
 function step_robot_world(w as World2D, bot as MobileRobot, dt_s as Num) as Map[Any, Any]
-  let next_pose as Pose2D be Kinematics.integrate_pose(bot.pose, bot.twist, dt_s).
+  # World simulation uses the explicit simulated encoder model, not a real
+  # hardware pose update disguised as encoder feedback.
+  let next_pose as Pose2D be Motion.simulate_pose_step(bot, dt_s).
   if point_in_obstacle(w, next_pose.x, next_pose.y) then
     Safety.trigger_estop(bot.guard, "simulated collision at (" + to_text(next_pose.x) + ", " + to_text(next_pose.y) + ")").
     Motion.brake(bot).
