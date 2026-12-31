@@ -2,6 +2,7 @@
 use Conversion.
 use Math.
 use Strings.
+use Time.
 
 fix SDK_NAME be "pooria-robotics".
 fix SDK_VERSION be "0.1.0".
@@ -56,7 +57,19 @@ function raise_robotics(category as Text, message as Text) as Void
   raise "[" + category + "] " + message.
 end
 
+# Monotonic milliseconds for debounce, watchdog and staleness decisions.
+# Time.now() is wall time and is reserved for diagnostic timestamps.
+function monotonic_ms() as Int
+  return Math.round(Time.clock() * 1000.0).
+end
+
 function clamp_num(v as Num, lo as Num, hi as Num) as Num
+  require_finite(v, "clamp value").
+  require_finite(lo, "clamp lower bound").
+  require_finite(hi, "clamp upper bound").
+  if lo > hi then
+    raise_robotics(ERR_VALIDATION, "clamp lower bound exceeds upper bound").
+  end
   if v < lo then
     return lo.
   end
@@ -67,6 +80,9 @@ function clamp_num(v as Num, lo as Num, hi as Num) as Num
 end
 
 function clamp_int(v as Int, lo as Int, hi as Int) as Int
+  if lo > hi then
+    raise_robotics(ERR_VALIDATION, "integer clamp lower bound exceeds upper bound").
+  end
   if v < lo then
     return lo.
   end
@@ -77,6 +93,11 @@ function clamp_int(v as Int, lo as Int, hi as Int) as Int
 end
 
 function map_range(v as Num, in_min as Num, in_max as Num, out_min as Num, out_max as Num) as Num
+  require_finite(v, "map_range value").
+  require_finite(in_min, "map_range input minimum").
+  require_finite(in_max, "map_range input maximum").
+  require_finite(out_min, "map_range output minimum").
+  require_finite(out_max, "map_range output maximum").
   let span as Num be in_max - in_min.
   if Math.abs_num(span) < 1e-12 then
     raise_robotics(ERR_VALIDATION, "map_range input span must be non-zero").
@@ -136,6 +157,7 @@ function rad_to_deg(rad as Num) as Num
 end
 
 function normalize_angle(rad as Num) as Num
+  require_finite(rad, "angle").
   let a as Num be rad.
   let two_pi as Num be 2.0 * Math.PI.
   while a > Math.PI do
@@ -203,6 +225,9 @@ function bit_or(a as Int, b as Int) as Int
 end
 
 function shift_left(v as Int, n as Int) as Int
+  if n < 0 or n > 30 then
+    raise_robotics(ERR_VALIDATION, "shift count must be 0..30").
+  end
   let out as Int be v.
   for i from 1 to n do
     set out to out * 2.
@@ -211,6 +236,9 @@ function shift_left(v as Int, n as Int) as Int
 end
 
 function shift_right(v as Int, n as Int) as Int
+  if n < 0 or n > 30 then
+    raise_robotics(ERR_VALIDATION, "shift count must be 0..30").
+  end
   let out as Int be v.
   for i from 1 to n do
     set out to out / 2.
@@ -243,7 +271,17 @@ function decode_i16_le(lsb as Int, msb as Int) as Int
   return raw.
 end
 
-# Rejects paths with control chars or shell metacharacters.
+# Matches the native bridge's deliberately small device-path alphabet. This
+# is not a shell-escaping mechanism; it prevents malformed RPC paths and
+# traversal before a path reaches an OS device open.
+function path_char_allowed(ch as Text) as Bool
+  if ch == "/" or ch == "-" or ch == "_" or ch == "." then
+    return true.
+  end
+  let allowed as Text be "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".
+  return Strings.contains(allowed, ch).
+end
+
 function safe_device_path(path as Text) as Bool
   if Strings.length(path) == 0 or Strings.length(path) > 128 then
     return false.
@@ -251,11 +289,13 @@ function safe_device_path(path as Text) as Bool
   if not Strings.starts_with(path, "/") then
     return false.
   end
-  if Strings.contains(path, "..") or Strings.contains(path, ";") or Strings.contains(path, "|") then
+  if Strings.contains(path, "..") then
     return false.
   end
-  if Strings.contains(path, "&") or Strings.contains(path, "$") or Strings.contains(path, " ") then
-    return false.
+  for i from 0 to Strings.length(path) - 1 do
+    if not path_char_allowed(Strings.slice(path, i, i + 1)) then
+      return false.
+    end
   end
   return true.
 end

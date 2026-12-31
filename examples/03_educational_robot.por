@@ -1,13 +1,13 @@
 # Example 03: Small Educational Differential-Drive Robot (Simulation)
 use JSON.
-use "../src/Actuators".
-use "../src/Core".
-use "../src/Hal".
-use "../src/Kinematics".
-use "../src/Motion".
-use "../src/Mqtt".
-use "../src/Safety".
-use "../src/Sim".
+use "../src/Actuators.por".
+use "../src/Core.por".
+use "../src/Hal.por".
+use "../src/Kinematics.por".
+use "../src/Motion.por".
+use "../src/Mqtt.por".
+use "../src/Safety.por".
+use "../src/Sim.por".
 
 print("=== POORIA Robotics: Example 03 - Educational Mobile Robot ===").
 let board as HalDevice be Hal.new_sim(Hal.profile_raspberry_pi()).

@@ -2,15 +2,15 @@
 # 2-DOF planar arm FK/IK, and 3-DOF arm (yaw + 2-link) FK/IK.
 use Conversion.
 use Math.
-use "Core".
+use "Core.por".
 
 type Pose2D { x as Num, y as Num, theta as Num }
 
-type WheelSpeeds { left_rps as Num, right_rps as Num }
+type WheelSpeeds { left_radps as Num, right_radps as Num }
 
-type Twist2D { linear_mps as Num, angular_rps as Num }
+type Twist2D { linear_mps as Num, angular_radps as Num }
 
-type DiffDriveConfig { wheel_radius_m as Num, wheel_base_m as Num, max_wheel_rps as Num }
+type DiffDriveConfig { wheel_radius_m as Num, wheel_base_m as Num, max_wheel_radps as Num }
 
 type Arm2DConfig { l1_m as Num, l2_m as Num, q1_min_deg as Num, q1_max_deg as Num, q2_min_deg as Num, q2_max_deg as Num }
 
@@ -24,43 +24,68 @@ type Arm2DJoints { q1_deg as Num, q2_deg as Num }
 
 type Arm3DJoints { yaw_deg as Num, q1_deg as Num, q2_deg as Num }
 
-function new_diff_drive(wheel_radius_m as Num, wheel_base_m as Num, max_wheel_rps as Num) as DiffDriveConfig
-  if wheel_radius_m <= 0.0 or wheel_base_m <= 0.0 or max_wheel_rps <= 0.0 then
-    Core.raise_robotics(Core.ERR_VALIDATION, "diff drive dimensions and max_wheel_rps must be > 0").
+function new_diff_drive(wheel_radius_m as Num, wheel_base_m as Num, max_wheel_radps as Num) as DiffDriveConfig
+  Core.require_finite(wheel_radius_m, "wheel_radius_m").
+  Core.require_finite(wheel_base_m, "wheel_base_m").
+  Core.require_finite(max_wheel_radps, "max_wheel_radps").
+  if wheel_radius_m <= 0.0 or wheel_base_m <= 0.0 or max_wheel_radps <= 0.0 then
+    Core.raise_robotics(Core.ERR_VALIDATION, "diff drive dimensions and max_wheel_radps must be > 0").
   end
-  return DiffDriveConfig { wheel_radius_m: wheel_radius_m, wheel_base_m: wheel_base_m, max_wheel_rps: max_wheel_rps }.
+  return DiffDriveConfig { wheel_radius_m: wheel_radius_m, wheel_base_m: wheel_base_m, max_wheel_radps: max_wheel_radps }.
 end
 
 # Inverse kinematics: body twist (v m/s, omega rad/s) -> wheel speeds (rad/s).
 function diff_ik(cfg as DiffDriveConfig, twist as Twist2D) as WheelSpeeds
   let v as Num be Core.require_finite(twist.linear_mps, "linear_mps").
-  let w as Num be Core.require_finite(twist.angular_rps, "angular_rps").
+  let w as Num be Core.require_finite(twist.angular_radps, "angular_radps").
   let wl as Num be (v - w * cfg.wheel_base_m * 0.5) / cfg.wheel_radius_m.
   let wr as Num be (v + w * cfg.wheel_base_m * 0.5) / cfg.wheel_radius_m.
   # Preserve curvature when scaling down to max wheel speed.
   let peak as Num be Math.max_num(Math.abs_num(wl), Math.abs_num(wr)).
-  if peak > cfg.max_wheel_rps then
-    let scale as Num be cfg.max_wheel_rps / peak.
+  if peak > cfg.max_wheel_radps then
+    let scale as Num be cfg.max_wheel_radps / peak.
     set wl to wl * scale.
     set wr to wr * scale.
   end
-  return WheelSpeeds { left_rps: wl, right_rps: wr }.
+  return WheelSpeeds { left_radps: wl, right_radps: wr }.
 end
 
 # Forward kinematics: wheel angular speeds (rad/s) -> body twist.
 function diff_fk(cfg as DiffDriveConfig, wheels as WheelSpeeds) as Twist2D
-  let vl as Num be wheels.left_rps * cfg.wheel_radius_m.
-  let vr as Num be wheels.right_rps * cfg.wheel_radius_m.
-  return Twist2D { linear_mps: (vl + vr) * 0.5, angular_rps: (vr - vl) / cfg.wheel_base_m }.
+  let left as Num be Core.require_finite(wheels.left_radps, "left_radps").
+  let right as Num be Core.require_finite(wheels.right_radps, "right_radps").
+  let vl as Num be left * cfg.wheel_radius_m.
+  let vr as Num be right * cfg.wheel_radius_m.
+  return Twist2D { linear_mps: (vl + vr) * 0.5, angular_radps: (vr - vl) / cfg.wheel_base_m }.
 end
 
-# Midpoint odometry integration step over dt_s seconds.
+# Midpoint odometry integration step over dt_s seconds. Twist and wheel
+# angular quantities are radians/second, never revolutions/second.
 function integrate_pose(pose as Pose2D, twist as Twist2D, dt_s as Num) as Pose2D
-  if dt_s <= 0.0 then
+  let v as Num be Core.require_finite(twist.linear_mps, "linear_mps").
+  let w as Num be Core.require_finite(twist.angular_radps, "angular_radps").
+  let dt as Num be Core.require_finite(dt_s, "dt_s").
+  if dt < 0.0 then
+    Core.raise_robotics(Core.ERR_VALIDATION, "dt_s must be >= 0").
+  end
+  if dt == 0.0 then
     return Pose2D { x: pose.x, y: pose.y, theta: pose.theta }.
   end
-  let mid_theta as Num be pose.theta + 0.5 * twist.angular_rps * dt_s.
-  return Pose2D { x: pose.x + twist.linear_mps * Math.cos(mid_theta) * dt_s, y: pose.y + twist.linear_mps * Math.sin(mid_theta) * dt_s, theta: Core.normalize_angle(pose.theta + twist.angular_rps * dt_s) }.
+  let mid_theta as Num be pose.theta + 0.5 * w * dt.
+  return Pose2D { x: pose.x + v * Math.cos(mid_theta) * dt, y: pose.y + v * Math.sin(mid_theta) * dt, theta: Core.normalize_angle(pose.theta + w * dt) }.
+end
+
+# Integrate measured wheel-angle deltas (radians, not revolutions). This is
+# the encoder/odometry path; it does not consult motor commands.
+function integrate_pose_from_wheel_deltas(pose as Pose2D, cfg as DiffDriveConfig, left_delta_rad as Num, right_delta_rad as Num) as Pose2D
+  let left as Num be Core.require_finite(left_delta_rad, "left_delta_rad").
+  let right as Num be Core.require_finite(right_delta_rad, "right_delta_rad").
+  let left_distance as Num be left * cfg.wheel_radius_m.
+  let right_distance as Num be right * cfg.wheel_radius_m.
+  let distance as Num be (left_distance + right_distance) * 0.5.
+  let delta_theta as Num be (right_distance - left_distance) / cfg.wheel_base_m.
+  let mid_theta as Num be pose.theta + delta_theta * 0.5.
+  return Pose2D { x: pose.x + distance * Math.cos(mid_theta), y: pose.y + distance * Math.sin(mid_theta), theta: Core.normalize_angle(pose.theta + delta_theta) }.
 end
 
 function distance_2d(a as Pose2D, target_x as Num, target_y as Num) as Num

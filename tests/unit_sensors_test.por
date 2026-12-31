@@ -1,10 +1,10 @@
 # Unit tests: Temperature, Distance, IMU (MPU-6050), and Motion sensors.
 use Conversion.
-use "../src/Bus".
-use "../src/Core".
-use "../src/Gpio".
-use "../src/Hal".
-use "../src/Sensors".
+use "../src/Bus.por".
+use "../src/Core.por".
+use "../src/Gpio.por".
+use "../src/Hal.por".
+use "../src/Sensors.por".
 
 let dev as HalDevice be Hal.new_sim(Hal.profile_esp32()).
 # TMP36 / LM35.

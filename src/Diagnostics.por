@@ -3,12 +3,12 @@ use Collections.
 use Conversion.
 use JSON.
 use Time.
-use "Core".
-use "Hal".
-use "Safety".
+use "Core.por".
+use "Hal.por".
+use "Safety.por".
 
 function board_matrix() as List[Any]
-  return [{ "id": "sim-generic", "name": "POORIA Virtual Robotics Board", "direct_pooria_exec": false, "status": "tested-sim", "notes": "Hardware-independent simulation exercised on every CI run" }, { "id": "linux-host-bridge", "name": "Linux Host Bridge (pooria-hw-bridge)", "direct_pooria_exec": false, "status": "tested-loopback-and-pty", "notes": "TCP JSON-RPC + termios PTY + raw TCP MQTT relay tested in CI; physical /dev/gpiochip, /dev/i2c, /dev/spidev require board" }, { "id": "raspberry-pi", "name": "Raspberry Pi 4 / 5 (Linux)", "direct_pooria_exec": false, "status": "implemented-untested-hw", "notes": "Runs stock por + pooria-hw-bridge via Linux chardev GPIO, i2c-dev, spidev, sysfs PWM; physical Pi not tested in CI" }, { "id": "arduino-uno", "name": "Arduino Uno R3 (ATmega328P)", "direct_pooria_exec": false, "status": "companion-firmware-untested-hw", "notes": "POORIA cannot target AVR. Use firmware/arduino_uno_bridge/arduino_uno_bridge.ino over USB serial via pooria-hw-bridge" }, { "id": "esp32-devkit", "name": "ESP32 DevKit v1", "direct_pooria_exec": false, "status": "companion-firmware-untested-hw", "notes": "POORIA cannot target Xtensa/RISC-V bare metal. Use firmware/esp32_bridge/esp32_bridge.ino over Serial or Wi-Fi TCP" }, { "id": "rp2040", "name": "Raspberry Pi Pico (RP2040)", "direct_pooria_exec": false, "status": "planned", "notes": "Companion firmware planned; no native POORIA MCU backend" }].
+  return [{ "id": "sim-generic", "name": "POORIA Virtual Robotics Board", "direct_pooria_exec": false, "status": "tested-sim", "notes": "Hardware-independent simulation exercised on every CI run" }, { "id": "linux-host-bridge", "name": "Linux Host Bridge (pooria-hw-bridge)", "direct_pooria_exec": false, "status": "tested-loopback-and-pty", "notes": "TCP JSON-RPC + termios PTY + raw TCP MQTT relay tested in CI; physical /dev/gpiochip, /dev/i2c, /dev/spidev require board" }, { "id": "raspberry-pi", "name": "Raspberry Pi 4 / 5 (Linux)", "direct_pooria_exec": false, "status": "implemented-untested-hw", "notes": "Runs stock por + pooria-hw-bridge via Linux chardev GPIO, i2c-dev, spidev, sysfs PWM; physical Pi not tested in CI" }, { "id": "arduino-uno", "name": "Arduino Uno R3 (ATmega328P)", "direct_pooria_exec": false, "status": "companion-firmware-untested-hw", "notes": "POORIA cannot target AVR. Companion sketch implements a serial JSON-lines subset; no host sketch-to-RPC adapter is implemented" }, { "id": "esp32-devkit", "name": "ESP32 DevKit v1", "direct_pooria_exec": false, "status": "companion-firmware-untested-hw", "notes": "POORIA cannot target Xtensa/RISC-V bare metal. Companion sketch implements a serial JSON-lines subset; no Wi-Fi TCP listener or host adapter" }, { "id": "rp2040", "name": "Raspberry Pi Pico (RP2040)", "direct_pooria_exec": false, "status": "planned", "notes": "Companion firmware planned; no native POORIA MCU backend" }].
 end
 
 function discover(dev as HalDevice) as Map[Any, Any]

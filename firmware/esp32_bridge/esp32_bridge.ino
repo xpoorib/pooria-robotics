@@ -1,9 +1,10 @@
 /*
  * esp32_bridge.ino - POORIA Robotics companion firmware for ESP32 DevKit v1.
  *
- * NOTE: This is C++ Arduino/ESP32 companion firmware speaking the POORIA
- * Robotics JSON-lines protocol v1 over USB Serial (115200 8N1) or optional
- * Wi-Fi TCP. POORIA itself does NOT execute natively on ESP32 MCUs.
+ * NOTE: This is C++ Arduino/ESP32 companion firmware speaking a subset of the
+ * POORIA Robotics JSON-lines protocol v1 over USB Serial (115200 8N1).
+ * There is no Wi-Fi TCP listener or host serial RPC adapter in this sketch.
+ * POORIA itself does NOT execute natively on ESP32 MCUs.
  *
  * Safety:
  *   - Watchdog stops all outputs if idle > WATCHDOG_MS

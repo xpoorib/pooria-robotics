@@ -2,7 +2,7 @@
 # optional D-term low-pass filter, output clamp, deadband), filters, and
 # trapezoidal velocity profiling.
 use Math.
-use "Core".
+use "Core.por".
 
 type PID { kp as Num, ki as Num, kd as Num, out_min as Num, out_max as Num, int_min as Num, int_max as Num, deadband as Num, deriv_alpha as Num, deriv_on_meas as Bool, integral as Num, prev_error as Num, prev_meas as Num, prev_deriv as Num, initialized as Bool, enabled as Bool }
 
@@ -11,6 +11,11 @@ type LowPassFilter { alpha as Num, value as Num, initialized as Bool }
 type ComplementaryFilter { alpha as Num, angle as Num, initialized as Bool }
 
 function new_pid(kp as Num, ki as Num, kd as Num, out_min as Num, out_max as Num) as PID
+  Core.require_finite(kp, "kp").
+  Core.require_finite(ki, "ki").
+  Core.require_finite(kd, "kd").
+  Core.require_finite(out_min, "PID out_min").
+  Core.require_finite(out_max, "PID out_max").
   if out_min >= out_max then
     Core.raise_robotics(Core.ERR_VALIDATION, "PID out_min must be < out_max").
   end
@@ -18,14 +23,18 @@ function new_pid(kp as Num, ki as Num, kd as Num, out_min as Num, out_max as Num
 end
 
 function set_pid_integral_limits(pid as PID, lo as Num, hi as Num) as Void
+  Core.require_finite(lo, "integral lower limit").
+  Core.require_finite(hi, "integral upper limit").
   if lo >= hi then
     Core.raise_robotics(Core.ERR_VALIDATION, "integral limits must satisfy lo < hi").
   end
   set pid.int_min to lo.
   set pid.int_max to hi.
+  set pid.integral to Core.clamp_num(pid.integral, lo, hi).
 end
 
 function set_pid_deadband(pid as PID, deadband as Num) as Void
+  Core.require_finite(deadband, "PID deadband").
   if deadband < 0.0 then
     Core.raise_robotics(Core.ERR_VALIDATION, "deadband must be >= 0").
   end
@@ -33,6 +42,7 @@ function set_pid_deadband(pid as PID, deadband as Num) as Void
 end
 
 function set_pid_deriv_filter(pid as PID, alpha as Num) as Void
+  Core.require_finite(alpha, "derivative filter alpha").
   set pid.deriv_alpha to Core.clamp_num(alpha, 0.01, 1.0).
 end
 
@@ -68,6 +78,7 @@ function pid_update(pid as PID, setpoint as Num, measurement as Num, dt_s as Num
   end
   Core.require_finite(setpoint, "setpoint").
   Core.require_finite(measurement, "measurement").
+  Core.require_finite(dt_s, "PID dt_s").
   if dt_s <= 0.0 then
     Core.raise_robotics(Core.ERR_VALIDATION, "PID dt_s must be > 0").
   end
@@ -103,6 +114,7 @@ function pid_update(pid as PID, setpoint as Num, measurement as Num, dt_s as Num
 end
 
 function new_low_pass(alpha as Num) as LowPassFilter
+  Core.require_finite(alpha, "low-pass alpha").
   return LowPassFilter { alpha: Core.clamp_num(alpha, 0.01, 1.0), value: 0.0, initialized: false }.
 end
 
@@ -118,11 +130,15 @@ function low_pass_update(flt as LowPassFilter, sample as Num) as Num
 end
 
 function new_complementary(alpha as Num) as ComplementaryFilter
+  Core.require_finite(alpha, "complementary alpha").
   return ComplementaryFilter { alpha: Core.clamp_num(alpha, 0.0, 1.0), angle: 0.0, initialized: false }.
 end
 
 # Fuses gyroscope rate (deg/s) with accelerometer tilt estimate (deg).
 function complementary_update(flt as ComplementaryFilter, accel_deg as Num, gyro_dps as Num, dt_s as Num) as Num
+  Core.require_finite(accel_deg, "accelerometer angle").
+  Core.require_finite(gyro_dps, "gyroscope rate").
+  Core.require_finite(dt_s, "complementary dt_s").
   if dt_s <= 0.0 then
     Core.raise_robotics(Core.ERR_VALIDATION, "complementary dt_s must be > 0").
   end
@@ -138,6 +154,10 @@ end
 
 # Computes bounded step velocity approaching a target speed with max accel.
 function ramp_velocity(current_v as Num, target_v as Num, max_accel as Num, dt_s as Num) as Num
+  Core.require_finite(current_v, "current velocity").
+  Core.require_finite(target_v, "target velocity").
+  Core.require_finite(max_accel, "maximum acceleration").
+  Core.require_finite(dt_s, "ramp dt_s").
   if dt_s <= 0.0 or max_accel <= 0.0 then
     return current_v.
   end

@@ -2,11 +2,11 @@
 use Collections.
 use Conversion.
 use Math.
-use "Bus".
-use "Control".
-use "Core".
-use "Gpio".
-use "Hal".
+use "Bus.por".
+use "Control.por".
+use "Core.por".
+use "Gpio.por".
+use "Hal.por".
 
 type ImuReading { ax_g as Num, ay_g as Num, az_g as Num, gx_dps as Num, gy_dps as Num, gz_dps as Num, temp_c as Num }
 

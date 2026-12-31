@@ -1,15 +1,35 @@
 # IoT device management: registry, capability metadata, heartbeat/stale detection,
 # desired/reported device shadow, telemetry ring buffer, and safe command dispatch.
+use Binary.
 use Collections.
 use Conversion.
 use JSON.
 use Time.
-use "Core".
+use "Core.por".
 
+# Registry timestamps are monotonic milliseconds. Wall-clock time is retained
+# only as diagnostic metadata and is never used for stale/online decisions.
 type DeviceRegistry { devices as Map[Any, Any] }
 
 function new_registry() as DeviceRegistry
   return DeviceRegistry { devices: {} }.
+end
+
+function require_monotonic_ms(now_ms as Int) as Int
+  if now_ms < 0 then
+    Core.raise_robotics(Core.ERR_VALIDATION, "monotonic timestamp must be >= 0").
+  end
+  return now_ms.
+end
+
+function touch_device(dev as Map[Any, Any], now_ms as Int) as Void
+  require_monotonic_ms(now_ms).
+  let previous as Int be Conversion.expect_int(dev["last_seen_ms"]).
+  if now_ms < previous then
+    Core.raise_robotics(Core.ERR_VALIDATION, "monotonic device timestamp moved backwards").
+  end
+  set dev["last_seen_ms"] to now_ms.
+  set dev["last_seen_wall_ms"] to Time.now().
 end
 
 function register(reg as DeviceRegistry, device_id as Text, name as Text, board_id as Text, firmware_version as Text, capabilities as List[Any], stale_after_ms as Int) as Map[Any, Any]
@@ -19,7 +39,7 @@ function register(reg as DeviceRegistry, device_id as Text, name as Text, board_
   if stale_after_ms < 100 then
     Core.raise_robotics(Core.ERR_VALIDATION, "stale_after_ms must be >= 100").
   end
-  let dev as Map[Any, Any] be { "device_id": device_id, "name": name, "board_id": board_id, "firmware_version": firmware_version, "capabilities": capabilities, "last_seen_ms": Time.now(), "stale_after_ms": stale_after_ms, "desired_state": {}, "reported_state": {}, "telemetry": [], "max_telemetry": 128 }.
+  let dev as Map[Any, Any] be { "device_id": device_id, "name": name, "board_id": board_id, "firmware_version": firmware_version, "capabilities": capabilities, "last_seen_ms": Core.monotonic_ms(), "last_seen_wall_ms": Time.now(), "stale_after_ms": stale_after_ms, "desired_state": {}, "reported_state": {}, "telemetry": [], "max_telemetry": 128 }.
   set reg.devices[device_id] to dev.
   return dev.
 end
@@ -42,12 +62,16 @@ function list_ids(reg as DeviceRegistry) as List[Any]
 end
 
 function heartbeat(dev as Map[Any, Any], now_ms as Int) as Void
-  set dev["last_seen_ms"] to now_ms.
+  touch_device(dev, now_ms).
 end
 
 function is_online(dev as Map[Any, Any], now_ms as Int) as Bool
+  require_monotonic_ms(now_ms).
   let last_seen as Int be Conversion.expect_int(dev["last_seen_ms"]).
   let stale_after as Int be Conversion.expect_int(dev["stale_after_ms"]).
+  if now_ms < last_seen then
+    return false.
+  end
   return now_ms - last_seen <= stale_after.
 end
 
@@ -57,9 +81,9 @@ function set_desired(dev as Map[Any, Any], key as Text, value as Any) as Void
 end
 
 function report_state(dev as Map[Any, Any], key as Text, value as Any, now_ms as Int) as Void
+  touch_device(dev, now_ms).
   let reported as Map[Any, Any] be Conversion.expect_map(dev["reported_state"]).
   set reported[key] to value.
-  set dev["last_seen_ms"] to now_ms.
 end
 
 function shadow_delta(dev as Map[Any, Any]) as Map[Any, Any]
@@ -76,13 +100,13 @@ function shadow_delta(dev as Map[Any, Any]) as Map[Any, Any]
 end
 
 function record_telemetry(dev as Map[Any, Any], metric as Text, value as Any, now_ms as Int) as Void
+  touch_device(dev, now_ms).
   let tel as List[Any] be Conversion.expect_list(dev["telemetry"]).
   let max_tel as Int be Conversion.expect_int(dev["max_telemetry"]).
   Collections.push(tel, { "ts_ms": now_ms, "metric": metric, "value": value }).
   if len(tel) > max_tel then
     Collections.remove_at(tel, 0).
   end
-  set dev["last_seen_ms"] to now_ms.
 end
 
 function validate_command(dev as Map[Any, Any], command as Map[Any, Any], estop_active as Bool) as Map[Any, Any]
@@ -103,7 +127,8 @@ function validate_command(dev as Map[Any, Any], command as Map[Any, Any], estop_
   return Core.ok_result(true).
 end
 
-# Validate an OTA update manifest (never flashes unsigned images automatically).
+# Validate OTA manifest structure only. This does not verify a cryptographic
+# signature or flash firmware; no OTA verifier/installer is implemented.
 function validate_ota_manifest(manifest as Map[Any, Any]) as Map[Any, Any]
   let required as List[Any] be ["board_id", "version", "sha256", "signature", "size_bytes"].
   for k in required do
@@ -114,16 +139,25 @@ function validate_ota_manifest(manifest as Map[Any, Any]) as Map[Any, Any]
   let sha as Text be Conversion.expect_text(manifest["sha256"]).
   let sig as Text be Conversion.expect_text(manifest["signature"]).
   let size_b as Int be Conversion.expect_int(manifest["size_bytes"]).
-  if len(sha) != 64 then
+  let sha_valid as Bool be true.
+  attempt
+    let sha_bytes as List[Any] be Binary.from_hex(sha).
+    if len(sha_bytes) != 32 then
+      set sha_valid to false.
+    end
+  rescue e as Error
+    set sha_valid to false.
+  end
+  if not sha_valid then
     return Core.err_result(Core.ERR_VALIDATION, "OTA sha256 must be 64 hex chars").
   end
   if sig == "" then
-    return Core.err_result(Core.ERR_SAFETY, "unsigned OTA firmware rejected").
+    return Core.err_result(Core.ERR_SAFETY, "empty OTA signature field rejected").
   end
   if size_b <= 0 or size_b > 16777216 then
     return Core.err_result(Core.ERR_LIMIT, "OTA firmware size out of bounds").
   end
-  return Core.ok_result({ "verified_fields": true, "board_id": manifest["board_id"], "version": manifest["version"] }).
+  return Core.ok_result({ "fields_validated": true, "signature_verified": false, "verification_status": "not-implemented", "board_id": manifest["board_id"], "version": manifest["version"] }).
 end
 
 function device_snapshot(dev as Map[Any, Any], now_ms as Int) as Map[Any, Any]

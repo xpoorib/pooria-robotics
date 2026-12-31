@@ -18,9 +18,9 @@ Inspected `xpoorib/pooria-language` at commit
 
 ```
 +-------------------------------------------------------------------+
-|  User Application / Examples / Tests (.pooria)                       |
+|  User Application / Examples / Tests (.por)                       |
 +-------------------------------------------------------------------+
-|  POORIA Robotics SDK (src/*.pooria, stock por 0.1.0)                 |
+|  POORIA Robotics SDK (src/*.por, stock por 0.1.0)                 |
 |  - Control / Kinematics / Motion / Sim                            |
 |  - Actuators / Sensors / Gpio / Pwm / Bus                         |
 |  - Mqtt (3.1.1 codec) / Iot / Comms / Diagnostics                 |
@@ -40,8 +40,13 @@ Inspected `xpoorib/pooria-language` at commit
               v                          v
   Raspberry Pi / Linux I/O     Companion MCU Firmware (C++ .ino)
   (GPIO, I2C, SPI, PWM)        Arduino Uno R3 / ESP32 DevKit v1
-                               (USB Serial / optional Wi-Fi TCP)
+                               (USB Serial; implemented RPC subset)
 ```
+
+The companion sketches are not connected to the host HAL by a serial RPC
+adapter. `Bus.uart_*` is raw serial I/O; `Hal.connect_bridge` is only the native
+host TCP bridge client. See `docs/HARDWARE_INTEGRATION.md` for the missing
+adapter and the sketches' implemented subset.
 
 ## Optional In-Process Runtime (`integration/`)
 

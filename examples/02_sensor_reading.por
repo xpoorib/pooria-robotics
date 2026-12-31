@@ -1,10 +1,10 @@
 # Example 02: Reading Temperature, Distance, and 6-Axis IMU Sensors (Simulation)
 use Conversion.
-use "../src/Bus".
-use "../src/Core".
-use "../src/Gpio".
-use "../src/Hal".
-use "../src/Sensors".
+use "../src/Bus.por".
+use "../src/Core.por".
+use "../src/Gpio.por".
+use "../src/Hal.por".
+use "../src/Sensors.por".
 
 print("=== POORIA Robotics: Example 02 - Sensor Reading ===").
 let board as HalDevice be Hal.new_sim(Hal.profile_esp32()).

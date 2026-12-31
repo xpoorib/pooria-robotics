@@ -1,8 +1,8 @@
 # Unit tests: Core helpers & SafetyGuard limits / E-stop / watchdog / overcurrent.
 use Conversion.
 use Math.
-use "../src/Core".
-use "../src/Safety".
+use "../src/Core.por".
+use "../src/Safety.por".
 
 # Core math & conversion helpers.
 assert(Core.clamp_num(2.5, 0.0, 1.0) == 1.0, "clamp_num hi").
